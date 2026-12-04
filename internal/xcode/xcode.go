@@ -87,7 +87,7 @@ func ArchiveApp(l *out.Logger, o Options) (Archive, error) {
 		"MARKETING_VERSION="+o.StoreVersion, "CURRENT_PROJECT_VERSION="+strconv.Itoa(o.Build),
 	)
 	args = append(args, o.Auth.args()...)
-	show := out.Matcher("error:", "** ARCHIVE", "Signing Identity", "Provisioning Profile", "provisioning profile", "certificate", "warning: ")
+	show := out.Matcher("error:", "** ARCHIVE", "Signing Identity", "Provisioning Profile", "provisioning profile", "certificate")
 	if err := l.Run("archive", o.Root, nil, show, "xcodebuild", args...); err != nil {
 		l.Hint("signing errors: the API key needs the Admin role (or App Manager with Certificates, Identifiers & Profiles)")
 		return Archive{}, err
