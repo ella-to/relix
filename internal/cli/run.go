@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 
@@ -21,9 +22,11 @@ import (
 // run is one command's run: the project's config, its logger and,
 // once asked for, its version.
 type run struct {
-	cfg *config.Config
-	l   *out.Logger
-	v   version.Version
+	cmd      *cli.Command
+	cfg      *config.Config
+	l        *out.Logger
+	v        version.Version
+	unlocked bool // the vault was opened (unlock)
 }
 
 // start loads the config and opens a logger with steps numbered steps;
@@ -33,7 +36,7 @@ func start(cmd *cli.Command, name string, steps int) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &run{cfg: cfg, l: out.New(cfg.LogDir(), name, steps, cmd.Bool("verbose"))}
+	r := &run{cmd: cmd, cfg: cfg, l: out.New(cfg.LogDir(), name, steps, cmd.Bool("verbose"))}
 	r.l.Secret(cfg.Android.Signing.Password)
 	r.l.Secret(cfg.Android.Signing.KeyPassword)
 	return r, nil
@@ -55,6 +58,9 @@ func (r *run) version() error {
 
 // asc signs in to App Store Connect and finds the app.
 func (r *run) asc(ctx context.Context) (*appstore.Client, appstore.Resource, error) {
+	if err := r.unlock(); err != nil {
+		return nil, appstore.Resource{}, err
+	}
 	i := r.cfg.IOS
 	if i.API.KeyID == "" || i.API.IssuerID == "" {
 		return nil, appstore.Resource{}, errors.New("ios.api.key_id and ios.api.issuer_id are needed (relix init)")
@@ -84,6 +90,9 @@ func (r *run) asc(ctx context.Context) (*appstore.Client, appstore.Resource, err
 
 // play signs in to Google Play as the service account.
 func (r *run) play() (*play.Client, error) {
+	if err := r.unlock(); err != nil {
+		return nil, err
+	}
 	a := r.cfg.Android
 	if a.Package == "" {
 		return nil, errors.New("android.package is needed (relix init)")
@@ -98,6 +107,9 @@ func (r *run) play() (*play.Client, error) {
 // key is the upload key, its file ready (done removes a temporary one),
 // with the JDK that opens it.
 func (r *run) key() (gradle.Key, string, func(), error) {
+	if err := r.unlock(); err != nil {
+		return gradle.Key{}, "", func() {}, err
+	}
 	java, from := gradle.JavaHome()
 	if java == "" {
 		return gradle.Key{}, "", func() {}, errors.New("no JDK found: install Android Studio, or set JAVA_HOME")
@@ -159,9 +171,9 @@ func confirm(yes bool, question string) bool {
 		return true
 	}
 	fmt.Fprintf(os.Stderr, "%s [y/N] ", question)
-	var answer string
-	fmt.Fscanln(os.Stdin, &answer)
-	return answer == "y" || answer == "Y" || answer == "yes"
+	answer, _ := stdin.ReadString('\n')
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes"
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

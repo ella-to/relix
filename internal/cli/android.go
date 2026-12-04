@@ -10,6 +10,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"ella.to/relix/internal/config"
 	"ella.to/relix/internal/gradle"
 	"ella.to/relix/internal/play"
 )
@@ -64,6 +65,9 @@ func androidCommand() *cli.Command {
 func (r *run) androidPreflight(ctx context.Context, upload bool) (gradle.Key, string, func(), *play.Client, error) {
 	r.l.Step("Settings")
 	nothing := func() {}
+	if err := r.unlock(); err != nil {
+		return gradle.Key{}, "", nothing, nil, err
+	}
 	if !r.cfg.Android.Enabled {
 		return gradle.Key{}, "", nothing, nil, errors.New("android.enabled is false in " + r.cfg.Rel(r.cfg.Path))
 	}
@@ -323,26 +327,59 @@ func androidKeystore(ctx context.Context, cmd *cli.Command) (err error) {
 	r.l.Title("Making the Android upload key")
 	r.l.Step("Generating the key")
 	java, _ := gradle.JavaHome()
-	s := &r.cfg.Android.Signing
+	s := r.cfg.Android.Signing
 	path := r.cfg.Abs(s.Keystore)
+	if fileExists(r.cfg.VaultPath()) {
+		// Made in a private temporary folder, then moved into the vault.
+		tmp, err := os.MkdirTemp("", "relix-key-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		path = filepath.Join(tmp, "upload.jks")
+	}
 	pass, err := gradle.MakeKey(r.l, java, path, s.Alias, r.cfg.App.Name)
 	if err != nil {
 		return err
 	}
-	s.Password, s.KeyPassword = pass, ""
 	fp, err := gradle.Fingerprint(r.l, java, gradle.Key{Keystore: path, Alias: s.Alias, Password: pass})
 	if err != nil {
 		return err
 	}
-	r.l.OK("%s, alias %q, RSA 4096, valid ~27 years, SHA-256 %s", r.cfg.Rel(path), s.Alias, fp)
+	r.l.OK("alias %q, RSA 4096, valid ~27 years, SHA-256 %s", s.Alias, fp)
 
-	r.l.Step("Saving the password")
-	if err := r.cfg.Write(); err != nil {
+	r.l.Step("Saving it")
+	if !fileExists(r.cfg.VaultPath()) {
+		if err := config.Edit(r.cfg.Path, func(e *config.Config) error {
+			e.Android.Signing.Password, e.Android.Signing.KeyPassword = pass, ""
+			return nil
+		}); err != nil {
+			return err
+		}
+		r.l.OK("%s, its password in %s", r.cfg.Rel(path), r.cfg.Rel(r.cfg.Path))
+		r.l.Warn("both are in the clear: `relix vault init` encrypts them")
+		r.l.Warn("BACK UP the key and its password in your password manager now")
+		return nil
+	}
+	v, err := openVault(cmd, r.cfg)
+	if err != nil {
 		return err
 	}
-	r.l.OK("android.signing.password saved in %s", r.cfg.Rel(r.cfg.Path))
-	r.l.Warn("BACK UP %s/ (the key and its password) in your password manager now", ".relix")
-	r.l.Hint("losing them means asking Play support to reset the upload key before the next release")
+	defer v.Close()
+	jks, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	v.Set(config.SlotKeystore, jks)
+	v.Set(config.SlotKeystorePassword, []byte(pass))
+	delete(v.Secrets, config.SlotKeyPassword)
+	clear(jks)
+	if err := saveVault(r.cfg, v); err != nil {
+		return err
+	}
+	r.l.OK("the key and its password are in the vault; nothing of it is left in the clear")
+	r.l.Warn("BACK UP the key: `relix vault get %s --out upload.jks` into your password manager", config.SlotKeystore)
+	r.l.Hint("losing it means asking Play support to reset the upload key before the next release")
 	return nil
 }
 

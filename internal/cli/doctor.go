@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 
@@ -11,6 +12,7 @@ import (
 	"ella.to/relix/internal/appstore"
 	"ella.to/relix/internal/gradle"
 	"ella.to/relix/internal/play"
+	"ella.to/relix/internal/vault"
 	"ella.to/relix/internal/xcode"
 )
 
@@ -26,6 +28,7 @@ func doctorCommand() *cli.Command {
 			defer func() { r.l.Done(err) }()
 			r.l.Title("Checking %s (%s)", r.cfg.App.Name, r.cfg.Rel(r.cfg.Path))
 			var problems []error
+			problems = append(problems, r.doctorVault())
 			if r.version() != nil {
 				r.l.Warn("not a git repository with a commit: releases are numbered from git")
 			}
@@ -38,6 +41,31 @@ func doctorCommand() *cli.Command {
 			return errors.Join(problems...)
 		},
 	}
+}
+
+// doctorVault checks the vault without its passphrase, then unlocks it,
+// and finds secrets still lying in the clear.
+func (r *run) doctorVault() error {
+	plain := r.cfg.Plaintext()
+	if !fileExists(r.cfg.VaultPath()) {
+		if len(plain) > 0 {
+			r.l.Warn("%d secret(s) are in the clear in the project; `relix vault init` encrypts them", len(plain))
+		}
+		return nil
+	}
+	raw, err := os.ReadFile(r.cfg.VaultPath())
+	if err != nil {
+		return err
+	}
+	if _, err := vault.Verify(raw, r.cfg.Vault.Fingerprint); err != nil {
+		r.l.Warn("vault: %v", err)
+		return err
+	}
+	r.l.OK("vault %s: ML-DSA-65 signature valid, fingerprint pinned", r.cfg.Rel(r.cfg.VaultPath()))
+	for slot := range plain {
+		r.l.Warn("%s is also in the clear (a file, or a password in the config): delete it once it's backed up", slot)
+	}
+	return r.unlock()
 }
 
 func (r *run) doctorIOS(ctx context.Context) error {

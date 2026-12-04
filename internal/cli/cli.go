@@ -26,13 +26,14 @@ versions from git, the native builds signed with the stores' keys, uploads,
 TestFlight, Play tracks, store listings and screenshots, review submission,
 and read-only reports of where each store stands. One file per project,
 .relix/config.toml, holds everything it needs: run ` + "`relix init`" + ` first.`,
-		Flags: []cli.Flag{
+		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "config", Usage: "the config file (default: .relix/config.toml here or above)", Sources: cli.EnvVars("RELIX_CONFIG")},
 			&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "show every line every tool prints"},
-		},
+		}, passphraseFlags()...),
 		Commands: []*cli.Command{
 			initCommand(),
 			doctorCommand(),
+			vaultCommand(),
 			versionCommand(),
 			iosCommand(),
 			androidCommand(),

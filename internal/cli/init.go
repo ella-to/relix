@@ -98,7 +98,7 @@ func runInit(ctx context.Context, cmd *cli.Command) error {
 	if _, err := os.Stat(c.Path); err == nil && !cmd.Bool("force") {
 		return fmt.Errorf("%s exists: edit it, or run `relix init --force` to start over", c.Rel(c.Path))
 	}
-	p := &prompter{yes: cmd.Bool("yes"), in: bufio.NewReader(os.Stdin)}
+	p := &prompter{yes: cmd.Bool("yes"), in: stdin}
 	fmt.Fprintf(os.Stderr, "Setting up Relix in %s\n\n", root)
 
 	found := detect(root)
@@ -176,12 +176,14 @@ func runInit(ctx context.Context, cmd *cli.Command) error {
 	}
 	fmt.Fprintln(os.Stderr, `
 Next:
+  relix vault init         encrypts every secret above into .relix/vault (ML-KEM-768, ML-DSA-65)
   relix doctor             checks every setting and signs in to both stores
   relix android keystore   makes the upload key, if there is none yet
   relix ios release        build → upload → TestFlight (--screenshots --submit for review)
   relix android release    build → upload → track → review (--listing for the store listing)
 
-Back up .relix/ in your password manager: nothing in it can be got again from git.`)
+Back up the keys and the vault's passphrase in your password manager: nothing
+in .relix/ can be got again from git.`)
 	return nil
 }
 

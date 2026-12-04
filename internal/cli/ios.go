@@ -67,6 +67,9 @@ func iosCommand() *cli.Command {
 // registered, the app, a build number above the last upload).
 func (r *run) iosPreflight(ctx context.Context) (*appstore.Client, appstore.Resource, error) {
 	r.l.Step("Settings")
+	if err := r.unlock(); err != nil {
+		return nil, appstore.Resource{}, err
+	}
 	if !r.cfg.IOS.Enabled {
 		return nil, appstore.Resource{}, errors.New("ios.enabled is false in " + r.cfg.Rel(r.cfg.Path))
 	}
