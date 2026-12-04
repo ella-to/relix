@@ -1,0 +1,99 @@
+# Relix: everything needed to build and release My App.
+# Written by `relix init`; edit it freely. This file holds passwords:
+# .relix/ is git-ignored. Back the whole folder up in a password manager,
+# since nothing in it can be got again from git.
+#
+# Relative paths are from the project (the folder holding .relix).
+# For CI, the secrets can come from the environment instead (they win):
+# RELIX_ASC_KEY, RELIX_ASC_KEY_ID, RELIX_ASC_ISSUER_ID, RELIX_KEYSTORE_BASE64,
+# RELIX_KEYSTORE_PASSWORD, RELIX_KEY_PASSWORD, RELIX_PLAY_SERVICE_ACCOUNT.
+# `relix doctor` checks every setting and credential.
+
+[app]
+name = "My App"
+
+[version]
+# Every release is versioned from git, the same in both stores:
+#   version        2026-12-04-1a2b3  the date and commit (Android's versionName)
+#   store version  2026.12.4         the date as the App Store's numbers
+#   build          the commit count  (+ build_offset): both stores' build number
+# Commit before each release, so the build number goes up.
+build_offset = 0
+
+[hooks]
+# Shell commands run from the project before the native build, with
+# RELIX_VERSION, RELIX_STORE_VERSION, RELIX_BUILD and RELIX_PLATFORM set.
+# E.g. "make ios HOKM_ENV=production" to build a Go library first.
+before_ios = "make ios BUILD=$RELIX_BUILD"
+before_android = "make android BUILD=$RELIX_BUILD"
+
+# ─── iOS: the App Store ──────────────────────────────────────────────────
+[ios]
+enabled = true
+bundle_id = "com.example.myapp"
+team_id = "ABCDE12345"
+# The Xcode project (or workspace) and scheme to archive.
+project = "ios/MyApp.xcodeproj"
+workspace = ""
+scheme = "MyApp"
+configuration = "Release"
+# TestFlight groups each build is added to; an external one sends it to
+# beta review. Empty: TestFlight's own settings decide.
+testflight_groups = ["Team"]
+# How long a release waits for Apple to process the build (0: not at all).
+wait_minutes = 30
+# Optional: an .xcconfig rewritten with MARKETING_VERSION and
+# CURRENT_PROJECT_VERSION before each build. Either way the archive gets
+# them as build settings, which works when Info.plist uses
+# $(MARKETING_VERSION) and $(CURRENT_PROJECT_VERSION), as Xcode's do.
+version_file = ""
+# A folder per display type: iphone-6.9/ (required), iphone-6.5/,
+# iphone-6.3/, ipad-13/; PNGs, uploaded in name order.
+screenshots = "store/ios"
+# The App Store localization they go to; empty: the app's primary language.
+locale = ""
+
+[ios.api]
+# App Store Connect API key: appstoreconnect.apple.com > Users and Access >
+# Integrations > App Store Connect API > Team Keys > +, access Admin.
+key_id = "ABC123DEF4"
+issuer_id = "01234567-89ab-cdef-0123-456789abcdef"
+key_file = ".relix/AuthKey_ABC123DEF4.p8"
+
+# ─── Android: Google Play ────────────────────────────────────────────────
+[android]
+enabled = true
+package = "com.example.myapp"
+# The Gradle project (the folder with gradlew) and its app module.
+project = "android"
+module = "app"
+# internal, alpha (closed testing), beta (open testing) or production.
+track = "internal"
+# completed, draft, or inProgress (a staged rollout).
+release_status = "completed"
+# What's new, in the listing's language. Optional.
+release_notes = ""
+# Optional: a .properties file rewritten with versionName and versionCode.
+# Either way Gradle gets -Prelix.versionName and -Prelix.versionCode.
+version_file = ""
+# The store listing: listing/<language>/{title,short-description,
+# full-description}.txt, icon-512.png, feature-graphic.png, phone/*.png.
+listing = "store/android"
+language = "en-US"
+# The listing's public contact details (a support address, not a personal
+# one). Empty leaves them as they are on Play.
+contact_email = "support@example.com"
+contact_website = "https://example.com"
+
+[android.signing]
+# The upload key (`relix android keystore` makes one). Play re-signs the
+# app with its own key; this one can be reset through Play support if
+# lost, which takes days.
+keystore = ".relix/upload.jks"
+alias = "upload"
+password = "made-by-relix-android-keystore"
+key_password = ""
+
+[android.play]
+# A Google Cloud service account's JSON key, invited in the Play Console.
+service_account = ".relix/play-service-account.json"
