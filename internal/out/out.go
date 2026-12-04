@@ -273,3 +273,36 @@ func Since(t time.Time) string {
 
 // MB is a size in megabytes.
 func MB(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/(1<<20)) }
+
+// Setting is one row of the settings table a run starts with.
+type Setting struct {
+	Key, Value, Note string
+	Secret, Missing  bool
+}
+
+// Settings prints the table, values of secrets hidden, and says how many
+// are missing.
+func (l *Logger) Settings(rows []Setting) (missing int) {
+	w := 0
+	for _, s := range rows {
+		w = max(w, len(s.Key))
+	}
+	for _, s := range rows {
+		v, mark := s.Value, "✓"
+		switch {
+		case s.Missing:
+			v, mark = "MISSING", "✗"
+			missing++
+		case s.Secret && v != "":
+			v = fmt.Sprintf("set (%d characters, hidden)", len(v))
+		case v == "":
+			v = "(not set)"
+		}
+		note := ""
+		if s.Note != "" {
+			note = "  " + s.Note
+		}
+		l.Line("  %s %-*s  %s%s", mark, w, s.Key, v, note)
+	}
+	return missing
+}

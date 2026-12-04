@@ -1,0 +1,140 @@
+package config
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"text/template"
+)
+
+// Write saves c to its Path, with every setting explained, readable only
+// by its owner: it holds passwords.
+func (c *Config) Write() error {
+	b, err := c.Render()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(c.Path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(c.Path, b, 0o600)
+}
+
+// Render is the file c is written as.
+func (c *Config) Render() ([]byte, error) {
+	var b bytes.Buffer
+	err := fileTmpl.Execute(&b, c)
+	return b.Bytes(), err
+}
+
+var fileTmpl = template.Must(template.New("config").Funcs(template.FuncMap{
+	"q": strconv.Quote,
+	"list": func(v []string) string {
+		q := make([]string, len(v))
+		for i, s := range v {
+			q[i] = strconv.Quote(s)
+		}
+		return "[" + strings.Join(q, ", ") + "]"
+	},
+}).Parse(`# Relix: everything needed to build and release {{.App.Name}}.
+# Written by ` + "`relix init`" + `; edit it freely. This file holds passwords:
+# .relix/ is git-ignored. Back the whole folder up in a password manager,
+# since nothing in it can be got again from git.
+#
+# Relative paths are from the project (the folder holding .relix).
+# For CI, the secrets can come from the environment instead (they win):
+# RELIX_ASC_KEY, RELIX_ASC_KEY_ID, RELIX_ASC_ISSUER_ID, RELIX_KEYSTORE_BASE64,
+# RELIX_KEYSTORE_PASSWORD, RELIX_KEY_PASSWORD, RELIX_PLAY_SERVICE_ACCOUNT.
+# ` + "`relix doctor`" + ` checks every setting and credential.
+
+[app]
+name = {{q .App.Name}}
+
+[version]
+# Every release is versioned from git, the same in both stores:
+#   version        2026-12-04-1a2b3  the date and commit (Android's versionName)
+#   store version  2026.12.4         the date as the App Store's numbers
+#   build          the commit count  (+ build_offset): both stores' build number
+# Commit before each release, so the build number goes up.
+build_offset = {{.Version.BuildOffset}}
+
+[hooks]
+# Shell commands run from the project before the native build, with
+# RELIX_VERSION, RELIX_STORE_VERSION, RELIX_BUILD and RELIX_PLATFORM set.
+# E.g. "make ios HOKM_ENV=production" to build a Go library first.
+before_ios = {{q .Hooks.BeforeIOS}}
+before_android = {{q .Hooks.BeforeAndroid}}
+
+# ─── iOS: the App Store ──────────────────────────────────────────────────
+[ios]
+enabled = {{.IOS.Enabled}}
+bundle_id = {{q .IOS.BundleID}}
+team_id = {{q .IOS.TeamID}}
+# The Xcode project (or workspace) and scheme to archive.
+project = {{q .IOS.Project}}
+workspace = {{q .IOS.Workspace}}
+scheme = {{q .IOS.Scheme}}
+configuration = {{q .IOS.Configuration}}
+# TestFlight groups each build is added to; an external one sends it to
+# beta review. Empty: TestFlight's own settings decide.
+testflight_groups = {{list .IOS.Groups}}
+# How long a release waits for Apple to process the build (0: not at all).
+wait_minutes = {{.IOS.WaitMinutes}}
+# Optional: an .xcconfig rewritten with MARKETING_VERSION and
+# CURRENT_PROJECT_VERSION before each build. Either way the archive gets
+# them as build settings, which works when Info.plist uses
+# $(MARKETING_VERSION) and $(CURRENT_PROJECT_VERSION), as Xcode's do.
+version_file = {{q .IOS.VersionFile}}
+# A folder per display type: iphone-6.9/ (required), iphone-6.5/,
+# iphone-6.3/, ipad-13/; PNGs, uploaded in name order.
+screenshots = {{q .IOS.Screenshots}}
+# The App Store localization they go to; empty: the app's primary language.
+locale = {{q .IOS.Locale}}
+
+[ios.api]
+# App Store Connect API key: appstoreconnect.apple.com > Users and Access >
+# Integrations > App Store Connect API > Team Keys > +, access Admin.
+key_id = {{q .IOS.API.KeyID}}
+issuer_id = {{q .IOS.API.IssuerID}}
+key_file = {{q .IOS.API.KeyFile}}
+
+# ─── Android: Google Play ────────────────────────────────────────────────
+[android]
+enabled = {{.Android.Enabled}}
+package = {{q .Android.Package}}
+# The Gradle project (the folder with gradlew) and its app module.
+project = {{q .Android.Project}}
+module = {{q .Android.Module}}
+# internal, alpha (closed testing), beta (open testing) or production.
+track = {{q .Android.Track}}
+# completed, draft, or inProgress (a staged rollout).
+release_status = {{q .Android.ReleaseStatus}}
+# What's new, in the listing's language. Optional.
+release_notes = {{q .Android.ReleaseNotes}}
+# Optional: a .properties file rewritten with versionName and versionCode.
+# Either way Gradle gets -Prelix.versionName and -Prelix.versionCode.
+version_file = {{q .Android.VersionFile}}
+# The store listing: listing/<language>/{title,short-description,
+# full-description}.txt, icon-512.png, feature-graphic.png, phone/*.png.
+listing = {{q .Android.Listing}}
+language = {{q .Android.Language}}
+# The listing's public contact details (a support address, not a personal
+# one). Empty leaves them as they are on Play.
+contact_email = {{q .Android.ContactEmail}}
+contact_website = {{q .Android.ContactWebsite}}
+
+[android.signing]
+# The upload key (` + "`relix android keystore`" + ` makes one). Play re-signs the
+# app with its own key; this one can be reset through Play support if
+# lost, which takes days.
+keystore = {{q .Android.Signing.Keystore}}
+alias = {{q .Android.Signing.Alias}}
+password = {{q .Android.Signing.Password}}
+key_password = {{q .Android.Signing.KeyPassword}}
+
+[android.play]
+# A Google Cloud service account's JSON key, invited in the Play Console.
+service_account = {{q .Android.Play.ServiceAccount}}
+`))
