@@ -3,17 +3,20 @@
 // stores, credentials included.
 //
 //	<project>/
-//	└── .relix/                      git-ignored: back it up in a password manager
-//	    ├── config.toml              this file
-//	    ├── AuthKey_<KEY ID>.p8      the App Store Connect API key
-//	    ├── upload.jks               the Android upload key
-//	    ├── play-service-account.json
+//	└── .relix/                      git-ignored
+//	    ├── config.toml              this file: settings, no secrets once there is a vault
+//	    ├── vault                    the secrets, encrypted (package vault; `relix vault`)
 //	    ├── logs/                    every run's logs
 //	    └── build/                   archives, bundles, reports
 //
+// The secrets are the App Store Connect key, the Android upload key and its
+// passwords, and the Play service account. They come, in this order of
+// precedence, from the environment (CI), from the vault (unlocked with its
+// passphrase), or from plaintext files and fields named here (before
+// `relix vault init` moves them into the vault).
+//
 // Relative paths in the file are from the project (the folder holding
-// .relix). For CI, where the folder can't be, the secrets come from the
-// environment instead, and win over the file:
+// .relix). The environment's secrets win over everything:
 //
 //	RELIX_ASC_KEY                  the .p8 key's contents
 //	RELIX_ASC_KEY_ID, RELIX_ASC_ISSUER_ID
@@ -23,6 +26,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -45,6 +49,11 @@ type Config struct {
 	Hooks   Hooks   `toml:"hooks"`
 	IOS     IOS     `toml:"ios"`
 	Android Android `toml:"android"`
+	Vault   Vault   `toml:"vault"`
+
+	// Sources says where each secret in memory came from ("environment",
+	// "vault"), by vault slot name, for the settings tables.
+	Sources map[string]string `toml:"-"`
 
 	// Root is the project: the folder holding .relix. Path is the file.
 	Root string `toml:"-"`
@@ -60,6 +69,12 @@ type Version struct {
 	// BuildOffset is added to the commit count, for a project whose
 	// stores already have higher build numbers than its history.
 	BuildOffset int `toml:"build_offset"`
+}
+
+// Vault pins the project's vault: the fingerprint of its keys, so a
+// vault swapped for another is refused.
+type Vault struct {
+	Fingerprint string `toml:"fingerprint"`
 }
 
 // Hooks are shell commands run from the project before the native build,
@@ -135,6 +150,9 @@ type Signing struct {
 	Alias       string `toml:"alias"`
 	Password    string `toml:"password"`
 	KeyPassword string `toml:"key_password"` // empty: Password
+	// Data is the keystore itself when it came from the vault or the
+	// environment, never in the file.
+	Data []byte `toml:"-"`
 }
 
 // Play is the Google Cloud service account the Play Console has invited.
@@ -189,8 +207,24 @@ func Load(path string) (*Config, error) {
 	}
 	c.Path, _ = filepath.Abs(path)
 	c.Root = filepath.Dir(filepath.Dir(c.Path))
+	c.Sources = map[string]string{}
 	c.fromEnv()
 	return c, nil
+}
+
+// Edit changes the file itself: fn gets it as written (no environment
+// overrides, no vault), and it is saved after.
+func Edit(path string, fn func(*Config) error) error {
+	c := Default()
+	if _, err := toml.DecodeFile(path, c); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	c.Path, _ = filepath.Abs(path)
+	c.Root = filepath.Dir(filepath.Dir(c.Path))
+	if err := fn(c); err != nil {
+		return err
+	}
+	return c.Write()
 }
 
 // Default is a config with every default filled in.
@@ -211,18 +245,112 @@ func Default() *Config {
 }
 
 func (c *Config) fromEnv() {
-	set := func(dst *string, key string) {
+	set := func(dst *string, key, slot string) {
 		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 			*dst = v
+			if slot != "" {
+				c.Sources[slot] = "environment"
+			}
 		}
 	}
-	set(&c.IOS.API.KeyID, "RELIX_ASC_KEY_ID")
-	set(&c.IOS.API.IssuerID, "RELIX_ASC_ISSUER_ID")
-	set(&c.IOS.API.Key, "RELIX_ASC_KEY")
-	set(&c.Android.Signing.Password, "RELIX_KEYSTORE_PASSWORD")
-	set(&c.Android.Signing.KeyPassword, "RELIX_KEY_PASSWORD")
-	set(&c.Android.Play.Account, "RELIX_PLAY_SERVICE_ACCOUNT")
-	set(&c.Android.Track, "RELIX_PLAY_TRACK")
+	set(&c.IOS.API.KeyID, "RELIX_ASC_KEY_ID", "")
+	set(&c.IOS.API.IssuerID, "RELIX_ASC_ISSUER_ID", "")
+	set(&c.IOS.API.Key, "RELIX_ASC_KEY", SlotASCKey)
+	set(&c.Android.Signing.Password, "RELIX_KEYSTORE_PASSWORD", SlotKeystorePassword)
+	set(&c.Android.Signing.KeyPassword, "RELIX_KEY_PASSWORD", SlotKeyPassword)
+	set(&c.Android.Play.Account, "RELIX_PLAY_SERVICE_ACCOUNT", SlotServiceAccount)
+	set(&c.Android.Track, "RELIX_PLAY_TRACK", "")
+	if b64 := strings.TrimSpace(os.Getenv("RELIX_KEYSTORE_BASE64")); b64 != "" {
+		if raw, err := base64.StdEncoding.DecodeString(b64); err == nil {
+			c.Android.Signing.Data = raw
+			c.Sources[SlotKeystore] = "environment"
+		}
+	}
+}
+
+// The vault's slots: the secrets Relix knows, by name.
+const (
+	SlotASCKey           = "ios.api.key"
+	SlotKeystore         = "android.signing.keystore"
+	SlotKeystorePassword = "android.signing.password"
+	SlotKeyPassword      = "android.signing.key_password"
+	SlotServiceAccount   = "android.play.service_account"
+)
+
+// Slot is one kind of secret: a file's contents, or a value.
+type Slot struct {
+	Name  string
+	File  bool
+	Usage string
+}
+
+var Slots = []Slot{
+	{SlotASCKey, true, "the App Store Connect API key (AuthKey_<KEY ID>.p8)"},
+	{SlotKeystore, true, "the Android upload key (upload.jks)"},
+	{SlotKeystorePassword, false, "the upload key's keystore password"},
+	{SlotKeyPassword, false, "the upload key's own password, when it differs"},
+	{SlotServiceAccount, true, "the Google Play service account's JSON key"},
+}
+
+// SlotByName is the slot called name.
+func SlotByName(name string) (Slot, bool) {
+	for _, s := range Slots {
+		if s.Name == name {
+			return s, true
+		}
+	}
+	return Slot{}, false
+}
+
+// VaultPath is the project's vault.
+func (c *Config) VaultPath() string { return filepath.Join(c.Root, Dir, "vault") }
+
+// UseSecrets fills the secrets from get (the vault) wherever the
+// environment hasn't already.
+func (c *Config) UseSecrets(get func(name string) ([]byte, bool)) {
+	for _, s := range Slots {
+		v, ok := get(s.Name)
+		if !ok || c.Sources[s.Name] == "environment" {
+			continue
+		}
+		switch s.Name {
+		case SlotASCKey:
+			c.IOS.API.Key = string(v)
+		case SlotKeystore:
+			c.Android.Signing.Data = bytes.Clone(v)
+		case SlotKeystorePassword:
+			c.Android.Signing.Password = string(v)
+		case SlotKeyPassword:
+			c.Android.Signing.KeyPassword = string(v)
+		case SlotServiceAccount:
+			c.Android.Play.Account = string(v)
+		}
+		c.Sources[s.Name] = "vault"
+	}
+}
+
+// Plaintext are the secrets lying in the clear: the files and fields the
+// config names, by slot. A vault makes them unnecessary.
+func (c *Config) Plaintext() map[string][]byte {
+	out := map[string][]byte{}
+	read := func(slot, path string) {
+		if path == "" {
+			return
+		}
+		if b, err := os.ReadFile(c.Abs(path)); err == nil {
+			out[slot] = b
+		}
+	}
+	read(SlotASCKey, c.IOS.API.KeyFile)
+	read(SlotKeystore, c.Android.Signing.Keystore)
+	read(SlotServiceAccount, c.Android.Play.ServiceAccount)
+	if c.Android.Signing.Password != "" && c.Sources[SlotKeystorePassword] == "" {
+		out[SlotKeystorePassword] = []byte(c.Android.Signing.Password)
+	}
+	if c.Android.Signing.KeyPassword != "" && c.Sources[SlotKeyPassword] == "" {
+		out[SlotKeyPassword] = []byte(c.Android.Signing.KeyPassword)
+	}
+	return out
 }
 
 // Abs is a path from the file made absolute: ~/ is the home folder, and
@@ -278,24 +406,24 @@ func (s Signing) KeyPass() string {
 	return s.Password
 }
 
-// KeystorePath is the upload key's file: RELIX_KEYSTORE_BASE64 written to a
-// private temporary file (removed by done), else the configured one.
+// KeystorePath is the upload key's file: the keystore from the vault or
+// the environment written to a temporary file only its owner can read
+// (removed by done), else the configured one.
 func (c *Config) KeystorePath() (path string, done func(), err error) {
 	done = func() {}
-	b64 := strings.TrimSpace(os.Getenv("RELIX_KEYSTORE_BASE64"))
-	if b64 == "" {
+	if c.Android.Signing.Data == nil {
+		if strings.TrimSpace(os.Getenv("RELIX_KEYSTORE_BASE64")) != "" {
+			return "", done, errors.New("RELIX_KEYSTORE_BASE64 is not base64")
+		}
 		return c.Abs(c.Android.Signing.Keystore), done, nil
 	}
-	raw, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		return "", done, fmt.Errorf("RELIX_KEYSTORE_BASE64 is not base64: %w", err)
-	}
-	f, err := os.CreateTemp("", "relix-*.jks")
+	f, err := os.CreateTemp("", "relix-*.jks") // mode 0600
 	if err != nil {
 		return "", done, err
 	}
 	defer f.Close()
-	if _, err := f.Write(raw); err != nil {
+	if _, err := f.Write(c.Android.Signing.Data); err != nil {
+		os.Remove(f.Name())
 		return "", done, err
 	}
 	return f.Name(), func() { os.Remove(f.Name()) }, nil

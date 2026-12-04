@@ -44,7 +44,8 @@ var fileTmpl = template.Must(template.New("config").Funcs(template.FuncMap{
 # since nothing in it can be got again from git.
 #
 # Relative paths are from the project (the folder holding .relix).
-# For CI, the secrets can come from the environment instead (they win):
+# For CI, the secrets can come from the environment instead (they win), or
+# from the vault with its passphrase in RELIX_PASSPHRASE:
 # RELIX_ASC_KEY, RELIX_ASC_KEY_ID, RELIX_ASC_ISSUER_ID, RELIX_KEYSTORE_BASE64,
 # RELIX_KEYSTORE_PASSWORD, RELIX_KEY_PASSWORD, RELIX_PLAY_SERVICE_ACCOUNT.
 # ` + "`relix doctor`" + ` checks every setting and credential.
@@ -137,4 +138,11 @@ key_password = {{q .Android.Signing.KeyPassword}}
 [android.play]
 # A Google Cloud service account's JSON key, invited in the Play Console.
 service_account = {{q .Android.Play.ServiceAccount}}
+
+[vault]
+# The fingerprint of the project's vault (` + "`relix vault init`" + `): the
+# secrets above, encrypted with ML-KEM-768 and signed with ML-DSA-65. A vault
+# whose keys don't match is refused. Once there is a vault, the paths above
+# may name files that no longer exist, and the passwords stay empty.
+fingerprint = {{q .Vault.Fingerprint}}
 `))

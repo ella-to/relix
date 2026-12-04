@@ -18,7 +18,7 @@ func (c *Config) IOSSettings() []out.Setting {
 	keyVal, keyNote, keyMissing := c.Rel(c.Abs(i.API.KeyFile)), "", false
 	switch {
 	case i.API.Key != "":
-		keyVal = "from RELIX_ASC_KEY"
+		keyVal = "from the " + c.Sources[SlotASCKey]
 	case i.API.KeyFile == "":
 		keyMissing, keyNote = true, "the AuthKey_<KEY ID>.p8 App Store Connect let you download once"
 	case !exists(c.Abs(i.API.KeyFile)):
@@ -49,8 +49,8 @@ func (c *Config) AndroidSettings(upload bool) []out.Setting {
 	ks := c.Abs(a.Signing.Keystore)
 	ksVal, ksNote, ksMissing := c.Rel(ks), "", false
 	switch {
-	case os.Getenv("RELIX_KEYSTORE_BASE64") != "":
-		ksVal = "from RELIX_KEYSTORE_BASE64"
+	case a.Signing.Data != nil:
+		ksVal = "from the " + c.Sources[SlotKeystore]
 	case !exists(ks):
 		ksMissing, ksNote = true, "no such file: `relix android keystore` makes one"
 	}
@@ -60,14 +60,14 @@ func (c *Config) AndroidSettings(upload bool) []out.Setting {
 		{Key: "android.module", Value: a.Module},
 		{Key: "android.signing.keystore", Value: ksVal, Missing: ksMissing, Note: ksNote},
 		{Key: "android.signing.alias", Value: a.Signing.Alias, Missing: a.Signing.Alias == ""},
-		{Key: "android.signing.password", Value: a.Signing.Password, Secret: true, Missing: a.Signing.Password == ""},
+		{Key: "android.signing.password", Value: a.Signing.Password, Secret: true, Missing: a.Signing.Password == "", Note: from(c.Sources[SlotKeystorePassword])},
 		{Key: "hooks.before_android", Value: c.Hooks.BeforeAndroid},
 	}
 	if upload {
 		sa, saNote, saMissing := c.Rel(c.Abs(a.Play.ServiceAccount)), "", false
 		switch {
 		case a.Play.Account != "":
-			sa = "from RELIX_PLAY_SERVICE_ACCOUNT"
+			sa = "from the " + c.Sources[SlotServiceAccount]
 		case !exists(c.Abs(a.Play.ServiceAccount)):
 			saMissing, saNote = true, "no such file (README: Google Play, the service account)"
 		}
@@ -78,4 +78,11 @@ func (c *Config) AndroidSettings(upload bool) []out.Setting {
 		)
 	}
 	return rows
+}
+
+func from(source string) string {
+	if source == "" {
+		return ""
+	}
+	return "from the " + source
 }
