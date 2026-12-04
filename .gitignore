@@ -1,0 +1,7 @@
+# Built binaries
+/relix
+/dist/
+
+# A project's own Relix folder holds its keys and passwords; this repo
+# keeps only examples, but never commit a real one by mistake.
+.relix/
