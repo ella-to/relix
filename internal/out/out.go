@@ -114,7 +114,11 @@ func (l *Logger) Debug(format string, a ...any) {
 
 // OK marks a result, with the time since the step began.
 func (l *Logger) OK(format string, a ...any) {
-	l.Line("  ✓ %s  (%s)", fmt.Sprintf(format, a...), Since(l.stepAt))
+	from := l.stepAt
+	if from.IsZero() {
+		from = l.startAt // before the first step
+	}
+	l.Line("  ✓ %s  (%s)", fmt.Sprintf(format, a...), Since(from))
 }
 
 // Done closes the run: the result, how long it took, and where the logs are.
