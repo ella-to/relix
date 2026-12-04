@@ -71,7 +71,9 @@ func (a *Client) Status(ctx context.Context, app Resource) (string, error) {
 	}
 
 	var groups List
-	if err := a.Do(ctx, "GET", "/v1/apps/"+app.ID+"/subscriptionGroups", nil, nil, &groups); err == nil && len(groups.Data) > 0 {
+	if err := a.Do(ctx, "GET", "/v1/apps/"+app.ID+"/subscriptionGroups", nil, nil, &groups); err != nil {
+		p("\n(subscriptions: %v)", err)
+	} else if len(groups.Data) > 0 {
 		p("\n## Subscriptions\n")
 		p("| Group | Product | State |")
 		p("|---|---|---|")

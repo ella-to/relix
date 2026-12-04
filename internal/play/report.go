@@ -127,6 +127,8 @@ func reportHint(err error) string {
 		return ""
 	}
 	switch {
+	case strings.Contains(strings.ToLower(pe.Msg), "suspended"):
+		return " (the app is suspended: only an appeal in the Play Console changes that)"
 	case pe.Status == 403 && (strings.Contains(pe.Msg, "has not been used") || strings.Contains(pe.Msg, "is disabled")):
 		return " (fix: enable that API in the service account's Google Cloud project; the message has the link)"
 	case pe.Status == 401 || pe.Status == 403:
