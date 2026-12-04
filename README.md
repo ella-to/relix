@@ -12,8 +12,10 @@ from one command line, for any project:
 - **read-only reports** of where each store stands: review status, vitals,
   crashes, reviews.
 
-One file per project, `.relix/config.toml`, holds everything it needs,
-credentials included. `relix init` writes it.
+One file per project, `.relix/config.toml`, holds its settings, and
+`.relix/vault` its secrets, encrypted with ML-KEM-768 (FIPS 203) and
+signed with ML-DSA-65 (FIPS 204). `relix init` and `relix vault init` make
+them.
 
 It started as the release tooling of [hokm.online](https://hokm.online), a
 Go game shipped on both stores, and keeps what that taught; see
@@ -23,6 +25,7 @@ Go game shipped on both stores, and keeps what that taught; see
 go install ella.to/relix@latest
 cd my-app
 relix init               # finds what it can, asks the rest
+relix vault init         # moves every key and password into the encrypted vault
 relix doctor             # checks every setting and signs in to both stores
 relix ios release --screenshots --submit
 relix android release --track production --listing
@@ -33,7 +36,11 @@ relix android release --track production --listing
 | Command | What it does |
 | --- | --- |
 | `relix init` | writes `.relix/config.toml` (see below) |
-| `relix doctor` | checks settings, tools, keys, both stores and the store assets; changes nothing |
+| `relix doctor` | checks settings, tools, keys, the vault, both stores and the store assets; changes nothing |
+| `relix vault init [--remove-plaintext]` | encrypts every secret the config names into `.relix/vault` |
+| `relix vault set <name> [--file F]` / `get <name> [--out F]` / `rm <name>` / `list` | one secret |
+| `relix vault verify` | the vault's signature and pinned fingerprint, without the passphrase |
+| `relix vault passwd` | a new passphrase |
 | `relix version [--write]` | the version this commit releases as; `--write` updates the version files |
 | `relix ios release` | build → sign → upload → wait for processing → TestFlight groups |
 | `  --screenshots` | ...then upload the screenshots to the version being prepared |
@@ -52,7 +59,8 @@ relix android release --track production --listing
 | `relix android report [--days 28] [--format md\|json]` | releases, reviews, vitals, crashes, ANRs |
 
 `--verbose` shows every line every tool prints. `--config` (or
-`RELIX_CONFIG`) picks another config file.
+`RELIX_CONFIG`) picks another config file. `--key` and `--key-file` give
+the vault's passphrase (see Secrets).
 
 Every run starts with a table of its settings (secrets hidden, missing ones
 marked), numbers its steps, logs every API call and command with timings,
@@ -65,11 +73,9 @@ screen or the logs.
 
 ```
 my-app/
-├── .relix/                      git-ignored by init: back it up in a password manager
-│   ├── config.toml              everything (see config.toml.example)
-│   ├── AuthKey_<KEY ID>.p8      App Store Connect API key
-│   ├── upload.jks               Android upload key
-│   ├── play-service-account.json
+├── .relix/                      git-ignored by init
+│   ├── config.toml              the settings (see config.toml.example)
+│   ├── vault                    the secrets, encrypted and signed (see Secrets)
 │   ├── logs/                    every run
 │   └── build/                   archives, bundles, reports
 └── store/                       committed: reviewed like code
@@ -88,13 +94,82 @@ my-app/
         └── tablet-7/, tablet-10/                optional
 ```
 
-Keys can live anywhere; the config points at them (relative paths are from
-the project, `~/` is home). Screenshots and icons may be any PNG: Relix
+Before `relix vault init`, the keys can live anywhere; the config points
+at them (relative paths are from the project, `~/` is home), and the vault
+takes them in from there. Screenshots and icons may be any PNG: Relix
 sends them as 8-bit RGB without alpha, which Play requires, and leaves a
 set alone when the store already has the same pictures in the same order.
 
 [`config.toml.example`](config.toml.example) is a full config, every
 setting explained.
+
+## Secrets: the vault
+
+The secrets every command needs (the App Store Connect key, the Android
+upload key and its password, the Play service account) live in
+`.relix/vault`, never in the clear:
+
+```sh
+relix vault init --remove-plaintext   # moves them in, pins the vault, deletes the plaintext copies
+relix vault list
+relix vault set ios.api.key --file ~/Downloads/AuthKey_ABC123DEF4.p8
+relix vault get android.signing.keystore --out upload.jks    # a backup copy
+relix vault verify                    # no passphrase needed
+relix vault passwd
+```
+
+| Secret | What |
+| --- | --- |
+| `ios.api.key` | the App Store Connect API key (`AuthKey_<KEY ID>.p8`) |
+| `android.signing.keystore` | the Android upload key (`upload.jks`) |
+| `android.signing.password` | its keystore password |
+| `android.signing.key_password` | its key's own password, when it differs |
+| `android.play.service_account` | the Play service account's JSON key |
+
+**How it is protected** (`internal/vault`, all from Go's standard library
+but Argon2id):
+
+- Each save encapsulates a fresh key to the vault's **ML-KEM-768** key
+  (FIPS 203); **HKDF-SHA256** makes it an **AES-256-GCM** key that seals
+  the secrets.
+- **ML-DSA-65** (FIPS 204) signs the whole file. A changed vault is refused
+  before anything is decrypted, and `config.toml` pins the keys'
+  fingerprint (`vault.fingerprint`), so a vault swapped for another is
+  refused too.
+- The two private keys are random, and sealed with AES-256-GCM under a key
+  stretched from your passphrase with **Argon2id** (64 MiB, 3 passes). A
+  new passphrase re-seals only them.
+- Every sealed part is bound to the vault's public keys, so no part can be
+  moved between vaults. While a command runs, a keystore is written only to
+  a temporary file only you can read, and removed after; every secret is
+  masked in the output and the logs.
+
+The passphrase is then the one thing to keep: put it in your password
+manager, with a backup of the vault (`relix vault get ... --out` for the
+upload key alone). The vault is useless without it, and Relix can't
+recover it.
+
+**Giving the passphrase**, in order of precedence:
+
+| | |
+| --- | --- |
+| `--key` | stdin's first line: `... \| relix ios release --key` |
+| `--key-file F` / `RELIX_KEY_FILE` | a file only its owner can read (refused otherwise) |
+| `RELIX_PASSPHRASE` | the environment: for CI's secret store |
+| (nothing) | a prompt on the terminal, without echo |
+
+Prefer a password manager to typing it on the command line, where
+`echo "pass"` ends up in your shell history:
+
+```sh
+security find-generic-password -w -s relix-myapp | relix ios release --key   # macOS Keychain
+op read "op://Private/relix myapp/password" | relix android release --key   # 1Password
+read -rs PASS && printf '%s\n' "$PASS" | relix doctor --key && unset PASS
+```
+
+With `--key`, stdin is spent on the passphrase: answer questions with
+flags (`relix ios submit --key -y`). `relix vault passwd --key` reads the
+old passphrase from the first line and the new one from the second.
 
 ## Versions
 
@@ -193,8 +268,13 @@ How the version reaches the apps:
 
 ## CI
 
-Without the `.relix/` folder, give the secrets in the environment (they
-win over the file) and commit a config without them:
+Two ways, both with a config committed without secrets
+(`--config` / `RELIX_CONFIG` point at it):
+
+- **The vault:** store `.relix/vault` as a CI secret file, restore it
+  before the run, and give the passphrase as `RELIX_PASSPHRASE`.
+- **The environment:** each secret in its own variable (they win over the
+  vault and the file):
 
 | Variable | Instead of |
 | --- | --- |
