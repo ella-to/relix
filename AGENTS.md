@@ -11,9 +11,9 @@ the user's guide; docs/store-review.md is the review checklist.
 | --- | --- |
 | `main.go` | runs `cli.Command()` |
 | `internal/cli/` | the commands: `cli.go` (root, `version`), `init.go`, `doctor.go`, `ios.go`, `android.go`; `run.go` is the shared plumbing (config, logger, store sign-in, hooks, version files) |
-| `internal/config/` | `Config` (TOML), `Load` (found walking up from the working folder), `Default`, environment overrides for CI, `Write` (a commented template), the settings tables |
+| `internal/config/` | `Config` (TOML), `Load` (found walking up from the working folder), `Default`, environment overrides for CI, `Write` (a commented template), the settings tables with their checks (`check.go`), each setting's help and link (`help.go`) |
 | `internal/version/` | the version from git: date-commit, the store's numbers, the commit count as the build |
-| `internal/out/` | the logger: steps, API calls, `Run` for commands (own log file, heartbeat, tail on failure), secret masking |
+| `internal/out/` | the logger: steps, checks (`Begin` then `OK`/`Fail`/`Warn`), API calls, `Run` for commands (own log file, heartbeat, tail on failure), errors with advice (`Fix`), color on a terminal, `--ci`, secret masking |
 | `internal/appstore/` | App Store Connect API: `client.go` (JWT, `Do`, apps, builds, TestFlight), `status.go`, `screenshots.go`, `submit.go` |
 | `internal/play/` | Google Play Developer API: `client.go` (service account, edits, bundles, tracks, `Commit`), `listing.go`, `report.go` (+ Reporting API) |
 | `internal/xcode/` | `xcodebuild` archive and upload, automatic signing through the API key |
@@ -40,11 +40,15 @@ the user's guide; docs/store-review.md is the review checklist.
   never a silent change: old vaults must still open.
 - **Every API call is logged** through the clients' `Do`, with status and
   time. New calls go through `Do`.
-- **Errors say what to do**: the setting to change, the Console page to
-  open. Store-specific traps get a `Hint`.
+- **Errors say what to do**: wrap them with `out.Fix(err, url, what to
+  do...)`, the setting to change and the page to open; `Done` and the
+  doctor print it after the failure. Show a slow check with `Begin`
+  before it runs, and end it with `OK`, `Fail`, `Warn` or `Skip`.
 - Config changes: add the field to `config.go` (with a default in
   `Default`), the template in `write.go` (with its explanation), the
-  settings table in `check.go` if it is required, and regenerate
+  settings table in `check.go` if it is required (with a format check if
+  it has one), its help and link in `help.go`, the README's Settings
+  table, and regenerate
   `config.toml.example` (`go test ./internal/config -run TestExample -update`).
 - Commits: small, one change each; no Co-Authored-By or "generated with"
   lines.
