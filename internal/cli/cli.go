@@ -29,6 +29,7 @@ and read-only reports of where each store stands. One file per project,
 		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "config", Usage: "the config file (default: .relix/config.toml here or above)", Sources: cli.EnvVars("RELIX_CONFIG")},
 			&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "show every line every tool prints"},
+			&cli.BoolFlag{Name: "ci", Usage: "log for CI: plain text, every action as it starts and ends, every tool's output, no questions (on by itself when CI is set)", Sources: cli.EnvVars("RELIX_CI")},
 		}, passphraseFlags()...),
 		Commands: []*cli.Command{
 			initCommand(),

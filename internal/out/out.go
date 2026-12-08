@@ -11,6 +11,7 @@ package out
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,52 +20,76 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/term"
 )
+
+// Options say how a run talks.
+type Options struct {
+	// Verbose shows every line every command prints.
+	Verbose bool
+	// CI is for a log nobody watches live: plain text, no color, every
+	// action on its own line as it starts and as it ends, every command's
+	// output in full, and steps folded into groups on GitHub Actions.
+	CI bool
+}
 
 // Logger is one run's output.
 type Logger struct {
 	mu      sync.Mutex
-	out     io.Writer
+	console io.Writer
 	file    *os.File
 	dir     string
 	stamp   string
-	verbose bool
 	secrets []string
+
+	verbose, ci bool
+	live        bool // a terminal: a check's line is replaced by its result
+	color       bool // ...and colors (NO_COLOR unset)
+	github      bool // GitHub Actions, in CI mode: ::group:: per step
+	grouped     bool
+	pending     bool // a check's line is on screen, waiting for its result
 
 	steps, step int
 	stepAt      time.Time
+	checkAt     time.Time
 	startAt     time.Time
 }
 
 // New starts a run named name with steps numbered steps, logging into dir
 // (none when dir is empty). The console is stdout; ToStderr moves it.
-func New(dir, name string, steps int, verbose bool) *Logger {
+func New(dir, name string, steps int, o Options) *Logger {
 	stamp := time.Now().Format("2006-01-02_150405")
-	l := &Logger{out: os.Stdout, dir: dir, stamp: stamp + "-" + name, verbose: verbose, steps: steps, startAt: time.Now()}
+	l := &Logger{dir: dir, stamp: stamp + "-" + name, verbose: o.Verbose || o.CI, ci: o.CI, steps: steps, startAt: time.Now()}
+	l.github = o.CI && os.Getenv("GITHUB_ACTIONS") == "true"
+	l.setConsole(os.Stdout)
 	if dir != "" {
 		os.MkdirAll(dir, 0o700)
 		if f, err := os.Create(filepath.Join(dir, l.stamp+".log")); err == nil {
 			l.file = f
-			l.out = io.MultiWriter(os.Stdout, f)
 		}
 	}
 	return l
 }
 
+func (l *Logger) setConsole(f *os.File) {
+	l.console = f
+	l.live = !l.ci && term.IsTerminal(int(f.Fd()))
+	l.color = l.live && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
+}
+
 // ToStderr sends the console output to stderr, for commands whose stdout
 // is a report to pipe on.
-func (l *Logger) ToStderr() {
-	l.out = os.Stderr
-	if l.file != nil {
-		l.out = io.MultiWriter(os.Stderr, l.file)
-	}
-}
+func (l *Logger) ToStderr() { l.setConsole(os.Stderr) }
 
 // Stamp names this run's files: 2026-11-13_141502-ios-release.
 func (l *Logger) Stamp() string { return l.stamp }
 
 // Verbose reports whether every line of every command is shown.
 func (l *Logger) Verbose() bool { return l.verbose }
+
+// CI reports whether this run is logging for CI.
+func (l *Logger) CI() bool { return l.ci }
 
 // Secret hides v wherever the log would print it.
 func (l *Logger) Secret(v string) {
@@ -80,59 +105,241 @@ func (l *Logger) mask(s string) string {
 	return s
 }
 
-func (l *Logger) Line(format string, a ...any) {
+// Terminal styles.
+const (
+	reset  = "\033[0m"
+	bold   = "\033[1m"
+	faint  = "\033[2m"
+	red    = "\033[31m"
+	green  = "\033[32m"
+	yellow = "\033[33m"
+	cyan   = "\033[36m"
+	link   = "\033[4;36m"
+)
+
+// seg is a piece of a line, in a style.
+type seg struct{ style, text string }
+
+// emit writes one line: plain to the session log, styled to a terminal.
+// result replaces a check's line still waiting on screen.
+func (l *Logger) emit(result bool, segs ...seg) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	fmt.Fprintf(l.out, "%s  %s\n", time.Now().Format("15:04:05"), l.mask(fmt.Sprintf(format, a...)))
+	var plain, styled strings.Builder
+	for _, s := range segs {
+		t := l.mask(s.text)
+		plain.WriteString(t)
+		if l.color && s.style != "" {
+			styled.WriteString(s.style + t + reset)
+		} else {
+			styled.WriteString(t)
+		}
+	}
+	ts := time.Now().Format("15:04:05")
+	if l.file != nil {
+		fmt.Fprintf(l.file, "%s  %s\n", ts, plain.String())
+	}
+	if l.pending {
+		if result {
+			fmt.Fprint(l.console, "\r\033[K")
+		} else {
+			fmt.Fprintln(l.console)
+		}
+		l.pending = false
+	}
+	if l.color {
+		ts = faint + ts + reset
+	}
+	fmt.Fprintf(l.console, "%s  %s\n", ts, styled.String())
 }
+
+// raw writes s to the console alone (CI's workflow commands).
+func (l *Logger) raw(s string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	fmt.Fprintln(l.console, s)
+}
+
+// blank is an empty line, before a step or the end.
+func (l *Logger) blank() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.pending {
+		fmt.Fprintln(l.console)
+		l.pending = false
+	}
+	fmt.Fprintln(l.console)
+	if l.file != nil {
+		fmt.Fprintln(l.file)
+	}
+}
+
+// Line is a line as it is: a command's output, a heartbeat.
+func (l *Logger) Line(format string, a ...any) { l.emit(false, seg{"", fmt.Sprintf(format, a...)}) }
 
 func (l *Logger) Title(format string, a ...any) {
 	t := fmt.Sprintf(format, a...)
 	bar := strings.Repeat("━", max(4, 64-len([]rune(t))))
-	fmt.Fprintln(l.out)
-	l.Line("━━━ %s %s", t, bar)
+	l.blank()
+	l.emit(false, seg{bold, "━━━ " + t + " " + bar})
 }
 
 // Step opens the next numbered step.
 func (l *Logger) Step(format string, a ...any) {
 	l.step++
 	l.stepAt = time.Now()
-	fmt.Fprintln(l.out)
-	l.Line("[%d/%d] %s", l.step, l.steps, fmt.Sprintf(format, a...))
+	l.checkAt = time.Time{}
+	t := fmt.Sprintf("[%d/%d] %s", l.step, l.steps, fmt.Sprintf(format, a...))
+	if l.github {
+		if l.grouped {
+			l.raw("::endgroup::")
+		}
+		l.raw("::group::" + t)
+		l.grouped = true
+	}
+	l.blank()
+	l.emit(false, seg{bold + cyan, t})
 }
 
-func (l *Logger) Info(format string, a ...any) { l.Line("  · %s", fmt.Sprintf(format, a...)) }
-func (l *Logger) Call(format string, a ...any) { l.Line("  → %s", fmt.Sprintf(format, a...)) }
-func (l *Logger) Warn(format string, a ...any) { l.Line("  ! %s", fmt.Sprintf(format, a...)) }
-func (l *Logger) Hint(format string, a ...any) { l.Line("    %s", fmt.Sprintf(format, a...)) }
-func (l *Logger) Skip(format string, a ...any) { l.Line("  – %s", fmt.Sprintf(format, a...)) }
+// Begin says what is being checked or done, before it is: on a terminal
+// the line waits for its result (OK, Fail, Warn, Skip), which replaces it;
+// elsewhere it is a line of its own.
+func (l *Logger) Begin(format string, a ...any) {
+	text := l.mask(fmt.Sprintf(format, a...))
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.pending {
+		fmt.Fprintln(l.console)
+	}
+	l.checkAt = time.Now()
+	ts := l.checkAt.Format("15:04:05")
+	if l.file != nil {
+		fmt.Fprintf(l.file, "%s    … %s\n", ts, text)
+	}
+	if l.live {
+		if l.color {
+			fmt.Fprintf(l.console, "%s  %s", faint+ts+reset, faint+"  … "+text+reset)
+		} else {
+			fmt.Fprintf(l.console, "%s    … %s", ts, text)
+		}
+		l.pending = true
+		return
+	}
+	fmt.Fprintf(l.console, "%s    … %s\n", ts, text)
+}
+
+func (l *Logger) Info(format string, a ...any) {
+	l.emit(false, seg{faint, "  · "}, seg{"", fmt.Sprintf(format, a...)})
+}
+func (l *Logger) Call(format string, a ...any) {
+	l.emit(false, seg{faint, "  → " + fmt.Sprintf(format, a...)})
+}
+func (l *Logger) Hint(format string, a ...any) {
+	l.emit(false, seg{"", "    " + fmt.Sprintf(format, a...)})
+}
 func (l *Logger) Debug(format string, a ...any) {
 	if l.verbose {
-		l.Line("    %s", fmt.Sprintf(format, a...))
+		l.emit(false, seg{faint, "    " + fmt.Sprintf(format, a...)})
 	}
 }
 
-// OK marks a result, with the time since the step began.
+// Starting logs an action as it starts, in CI only: a terminal shows it
+// once it ends (Call), with how long it took.
+func (l *Logger) Starting(format string, a ...any) {
+	if l.ci {
+		l.emit(false, seg{faint, "  … " + fmt.Sprintf(format, a...)})
+	}
+}
+
+// Link is a page to open, under a hint or a failure.
+func (l *Logger) Link(url string) { l.emit(false, seg{"", "    ↗ "}, seg{link, url}) }
+
+// Warn is a result that needs a look but stops nothing.
+func (l *Logger) Warn(format string, a ...any) {
+	l.emit(true, seg{yellow + bold, "  ! "}, seg{yellow, fmt.Sprintf(format, a...)})
+	l.checkAt = time.Time{}
+}
+
+// Skip is a result: nothing to do.
+func (l *Logger) Skip(format string, a ...any) {
+	l.emit(true, seg{faint, "  – " + fmt.Sprintf(format, a...)})
+	l.checkAt = time.Time{}
+}
+
+// OK marks a result, with the time since its check (Begin), else since
+// the step, began.
 func (l *Logger) OK(format string, a ...any) {
-	from := l.stepAt
+	from := l.checkAt
+	if from.IsZero() {
+		from = l.stepAt
+	}
 	if from.IsZero() {
 		from = l.startAt // before the first step
 	}
-	l.Line("  ✓ %s  (%s)", fmt.Sprintf(format, a...), Since(from))
+	l.emit(true, seg{green + bold, "  ✓ "}, seg{"", fmt.Sprintf(format, a...)}, seg{faint, "  (" + Since(from) + ")"})
+	l.checkAt = time.Time{}
+}
+
+// Fail marks a result that failed. Explain follows it with what to do.
+func (l *Logger) Fail(format string, a ...any) {
+	l.emit(true, seg{red + bold, "  ✗ "}, seg{red, fmt.Sprintf(format, a...)})
+	l.checkAt = time.Time{}
+}
+
+// Explain prints the advice err carries (Fix), if any: what to do, and
+// the page to do it on.
+func (l *Logger) Explain(err error) {
+	var a *Advice
+	if !errors.As(err, &a) {
+		return
+	}
+	for _, d := range a.Do {
+		l.Hint("%s", d)
+	}
+	if a.URL != "" {
+		l.Link(a.URL)
+	}
 }
 
 // Done closes the run: the result, how long it took, and where the logs are.
 func (l *Logger) Done(err error) {
-	fmt.Fprintln(l.out)
+	if l.github && l.grouped {
+		l.raw("::endgroup::")
+		l.grouped = false
+	}
+	l.blank()
 	if err != nil {
-		l.Line("✗ FAILED after %s: %v", Since(l.startAt), err)
+		l.emit(false, seg{red + bold, fmt.Sprintf("✗ FAILED after %s: ", Since(l.startAt))}, seg{red, err.Error()})
+		l.Explain(err)
+		if l.github {
+			l.raw("::error::" + l.mask(err.Error()))
+		}
 	} else {
-		l.Line("✓ DONE in %s", Since(l.startAt))
+		l.emit(false, seg{green + bold, "✓ DONE"}, seg{"", " in " + Since(l.startAt)})
 	}
 	if l.file != nil {
-		l.Line("  session log: %s", l.file.Name())
+		l.emit(false, seg{faint, "  session log: " + l.file.Name()})
 		l.file.Close()
 	}
+}
+
+// Advice is an error with what to do about it, and where.
+type Advice struct {
+	Err error
+	Do  []string // what to do, a line each
+	URL string   // the page to do it on
+}
+
+func (a *Advice) Error() string { return a.Err.Error() }
+func (a *Advice) Unwrap() error { return a.Err }
+
+// Fix is err with what to do about it and the page to do it on (url may
+// be empty). A nil err stays nil.
+func Fix(err error, url string, do ...string) error {
+	if err == nil {
+		return nil
+	}
+	return &Advice{Err: err, Do: do, URL: url}
 }
 
 // Run runs a command, streaming its output into a log file of its own.
@@ -154,12 +361,12 @@ func (l *Logger) Run(label, dir string, env []string, show func(string) bool, na
 		logPath = "(not kept)"
 	}
 
-	l.Line("  $ %s %s", name, strings.Join(QuoteAll(args), " "))
+	l.emit(false, seg{faint, "  $ "}, seg{"", name + " " + strings.Join(QuoteAll(args), " ")})
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
 		l.Debug("env %s=…", k)
 	}
-	l.Line("    (full output: %s)", logPath)
+	l.emit(false, seg{faint, "    (full output: " + logPath + ")"})
 
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
@@ -193,7 +400,7 @@ func (l *Logger) Run(label, dir string, env []string, show func(string) bool, na
 			}
 			mu.Unlock()
 			if l.verbose || (show != nil && show(text)) {
-				l.Line("    │ %s", strings.TrimRight(text, " "))
+				l.emit(false, seg{faint, "    │ "}, seg{"", strings.TrimRight(text, " ")})
 			}
 		}
 	}()
@@ -211,20 +418,20 @@ loop:
 			mu.Lock()
 			n := lines
 			mu.Unlock()
-			l.Line("    … still %s (%s, %d lines of output so far)", label, Since(start), n)
+			l.emit(false, seg{faint, fmt.Sprintf("    … still %s (%s, %d lines of output so far)", label, Since(start), n)})
 		}
 	}
 	beat.Stop()
 	<-done
 
 	if runErr != nil {
-		l.Line("    last lines of %s:", logPath)
+		l.emit(false, seg{red, "    last lines of " + logPath + ":"})
 		for _, t := range tail {
-			l.Line("    ┊ %s", t)
+			l.emit(false, seg{red, "    ┊ "}, seg{"", t})
 		}
 		return fmt.Errorf("%s failed after %s (%v); see %s", label, Since(start), runErr, logPath)
 	}
-	l.Line("    finished in %s, %d lines of output", Since(start), lines)
+	l.emit(false, seg{faint, fmt.Sprintf("    finished in %s, %d lines of output", Since(start), lines)})
 	return nil
 }
 
@@ -282,31 +489,50 @@ func MB(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/(1<<20)) }
 type Setting struct {
 	Key, Value, Note string
 	Secret, Missing  bool
+	// Problem is what is wrong with a value that is set.
+	Problem string
+	// Link is the page where the value is found or made, shown when it is
+	// missing or wrong.
+	Link string
 }
 
-// Settings prints the table, values of secrets hidden, and says how many
-// are missing.
-func (l *Logger) Settings(rows []Setting) (missing int) {
+// Bad reports whether the row needs fixing.
+func (s Setting) Bad() bool { return s.Missing || s.Problem != "" }
+
+// Settings prints the table, values of secrets hidden, each missing or
+// wrong one with what to do and where, and says how many need fixing.
+func (l *Logger) Settings(rows []Setting) (bad int) {
 	w := 0
 	for _, s := range rows {
 		w = max(w, len(s.Key))
 	}
 	for _, s := range rows {
-		v, mark := s.Value, "✓"
+		v := s.Value
 		switch {
 		case s.Missing:
-			v, mark = "MISSING", "✗"
-			missing++
+			v = "MISSING"
 		case s.Secret && v != "":
 			v = fmt.Sprintf("set (%d characters, hidden)", len(v))
 		case v == "":
 			v = "(not set)"
 		}
-		note := ""
-		if s.Note != "" {
-			note = "  " + s.Note
+		key := fmt.Sprintf("%-*s  ", w, s.Key)
+		note := s.Note
+		if s.Problem != "" {
+			note = s.Problem
 		}
-		l.Line("  %s %-*s  %s%s", mark, w, s.Key, v, note)
+		if note != "" {
+			note = "  " + note
+		}
+		if !s.Bad() {
+			l.emit(false, seg{green, "  ✓ "}, seg{"", key + v}, seg{faint, note})
+			continue
+		}
+		bad++
+		l.emit(false, seg{red + bold, "  ✗ "}, seg{red, key + v}, seg{"", note})
+		if s.Link != "" {
+			l.emit(false, seg{"", "    " + strings.Repeat(" ", w+2) + "↗ "}, seg{link, s.Link})
+		}
 	}
-	return missing
+	return bad
 }

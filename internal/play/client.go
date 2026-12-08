@@ -109,6 +109,7 @@ func (p *Client) Token(ctx context.Context) (string, error) {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "POST", p.tokenURI, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	p.l.Starting("Google sign-in as %s", p.email)
 	start := time.Now()
 	resp, err := p.http.Do(req)
 	if err != nil {
@@ -172,6 +173,7 @@ func (p *Client) Do(ctx context.Context, method, u string, in any, r io.Reader, 
 		req.ContentLength = size
 	}
 	short := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(u, playUpload), playBase), playReporting)
+	p.l.Starting("Google Play %s %s", method, short)
 	start := time.Now()
 	resp, err := p.http.Do(req)
 	if err != nil {

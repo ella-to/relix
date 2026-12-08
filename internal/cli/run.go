@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/urfave/cli/v3"
+	"golang.org/x/term"
 
 	"ella.to/relix/internal/appstore"
 	"ella.to/relix/internal/config"
@@ -36,10 +37,19 @@ func start(cmd *cli.Command, name string, steps int) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &run{cmd: cmd, cfg: cfg, l: out.New(cfg.LogDir(), name, steps, cmd.Bool("verbose"))}
+	r := &run{cmd: cmd, cfg: cfg, l: out.New(cfg.LogDir(), name, steps, out.Options{Verbose: cmd.Bool("verbose"), CI: ciMode(cmd)})}
 	r.l.Secret(cfg.Android.Signing.Password)
 	r.l.Secret(cfg.Android.Signing.KeyPassword)
 	return r, nil
+}
+
+// ciMode: --ci, or a CI runner (they set CI: true, 1, or their name).
+func ciMode(cmd *cli.Command) bool {
+	if cmd.Bool("ci") {
+		return true
+	}
+	v := strings.ToLower(os.Getenv("CI"))
+	return v != "" && v != "false" && v != "0"
 }
 
 // version numbers this release from git, and says so.
@@ -169,6 +179,10 @@ func (r *run) work(name string) (string, error) {
 func confirm(yes bool, question string) bool {
 	if yes {
 		return true
+	}
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		fmt.Fprintf(os.Stderr, "%s: no terminal to ask on; pass -y to answer yes\n", question)
+		return false
 	}
 	fmt.Fprintf(os.Stderr, "%s [y/N] ", question)
 	answer, _ := stdin.ReadString('\n')

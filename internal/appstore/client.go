@@ -125,6 +125,7 @@ func (a *Client) Do(ctx context.Context, method, path string, q url.Values, in, 
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	a.l.Starting("App Store Connect %s %s", method, path)
 	start := time.Now()
 	resp, err := a.http.Do(req)
 	if err != nil {

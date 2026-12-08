@@ -15,7 +15,7 @@ func TestMakeKeyAndFingerprint(t *testing.T) {
 		t.Skip("no JDK")
 	}
 	dir := t.TempDir()
-	l := out.New("", "test", 1, false)
+	l := out.New("", "test", 1, out.Options{})
 	ks := filepath.Join(dir, "upload.jks")
 	pass, err := MakeKey(l, java, ks, "upload", "Test App")
 	if err != nil {
