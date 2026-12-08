@@ -84,7 +84,9 @@ logs for CI ([below](#ci)); `--config` picks another config file;
 
 Every run starts with its settings (secrets hidden), numbers its steps,
 shows each check as it runs and its result in green or red, and logs every
-API call with its time. A failure says what to do and links the page to do
+API call with its time. A call a store refuses for load (429) or fails on
+its side is tried again, up to 4 times, when it is safe to repeat; long
+lists are read page by page. A failure says what to do and links the page to do
 it on. The whole run goes to `.relix/logs/`.
 
 ## Doctor

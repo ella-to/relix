@@ -40,7 +40,9 @@ the user's guide; docs/store-review.md is the review checklist.
   Changing the vault format means a new `format` string and a migration,
   never a silent change: old vaults must still open.
 - **Every API call is logged** through the clients' `Do`, with status and
-  time. New calls go through `Do`.
+  time, and retried as package `retry` allows (429 always; 5xx only for
+  GET, PUT, DELETE). New calls go through `Do`; a list that must be whole
+  goes through `All` (App Store Connect) or `Pages` (Play).
 - **Errors say what to do**: wrap them with `out.Fix(err, url, what to
   do...)`, the setting to change and the page to open; `Done` and the
   doctor print it after the failure. Show a slow check with `Begin`
