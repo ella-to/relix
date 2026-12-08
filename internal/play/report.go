@@ -28,13 +28,21 @@ func (api *Client) Report(ctx context.Context, days int) (*Report, error) {
 	l.OK("signed in as %s for %s", api.email, api.pkg)
 	r := &Report{Package: api.pkg, Account: api.email, Generated: time.Now().UTC().Format(time.RFC3339), Days: days, Sections: map[string]json.RawMessage{}, Errors: map[string]string{}}
 	reportingOff := false // the Reporting API is off: one error says so, not ten
-	get := func(name, method, u string, body any) json.RawMessage {
+	// get reads one section; with a key, every page of the list under it,
+	// up to max items (0: all).
+	get := func(name, method, u string, body map[string]any, key string, max int) json.RawMessage {
 		reporting := strings.HasPrefix(u, playReporting)
 		if reporting && reportingOff {
 			return nil
 		}
 		var raw json.RawMessage
-		if err := api.Do(ctx, method, u, body, nil, 0, &raw); err != nil {
+		var err error
+		if key != "" {
+			raw, err = api.Pages(ctx, method, u, body, key, max)
+		} else {
+			err = api.Do(ctx, method, u, nil, nil, 0, &raw)
+		}
+		if err != nil {
 			var pe *Error
 			if reporting && errors.As(err, &pe) && pe.Status == 403 && (strings.Contains(pe.Msg, "has not been used") || strings.Contains(pe.Msg, "is disabled")) {
 				reportingOff = true
@@ -52,10 +60,10 @@ func (api *Client) Report(ctx context.Context, days int) (*Report, error) {
 	if edit, err := api.OpenEdit(ctx); err != nil {
 		r.Errors["tracks"] = err.Error() + reportHint(err)
 	} else {
-		get("tracks", "GET", api.App()+"/edits/"+edit+"/tracks", nil)
+		get("tracks", "GET", api.App()+"/edits/"+edit+"/tracks", nil, "", 0)
 		api.DeleteEdit(ctx, edit) // only looking
 	}
-	get("reviews", "GET", api.App()+"/reviews?maxResults=100", nil)
+	get("reviews", "GET", api.App()+"/reviews?maxResults=100", nil, "reviews", 500)
 	l.OK("tracks and reviews read")
 
 	l.Step("Android vitals")
@@ -69,7 +77,7 @@ func (api *Client) Report(ctx context.Context, days int) (*Report, error) {
 				} `json:"freshnesses"`
 			} `json:"freshnessInfo"`
 		}
-		raw := get(m.set, "GET", rep+"/"+m.set, nil)
+		raw := get(m.set, "GET", rep+"/"+m.set, nil, "", 0)
 		if raw == nil {
 			continue
 		}
@@ -90,23 +98,23 @@ func (api *Client) Report(ctx context.Context, days int) (*Report, error) {
 			"timelineSpec": map[string]any{"aggregationPeriod": "DAILY", "startTime": civilOf(start, end.TimeZone), "endTime": end},
 			"dimensions":   m.dims,
 			"metrics":      m.metrics,
-			"pageSize":     100000,
+			"pageSize":     10000, // the most a page holds
 		}
-		get(m.set, "POST", rep+"/"+m.set+":query", body)
+		get(m.set, "POST", rep+"/"+m.set+":query", body, "rows", 0)
 	}
-	get("anomalies", "GET", rep+"/anomalies?pageSize=100", nil)
+	get("anomalies", "GET", rep+"/anomalies?pageSize=100", nil, "anomalies", 500)
 	l.OK("vitals read for the last %d days", days)
 
 	l.Step("Crashes and ANRs")
 	from, now := time.Now().UTC().AddDate(0, 0, -days), time.Now().UTC()
 	interval := "interval.startTime.year=" + strconv.Itoa(from.Year()) + "&interval.startTime.month=" + strconv.Itoa(int(from.Month())) + "&interval.startTime.day=" + strconv.Itoa(from.Day())
 	interval += "&interval.endTime.year=" + strconv.Itoa(now.Year()) + "&interval.endTime.month=" + strconv.Itoa(int(now.Month())) + "&interval.endTime.day=" + strconv.Itoa(now.Day())
-	if get("issues", "GET", rep+"/errorIssues:search?pageSize=100&"+interval, nil) == nil {
+	if get("issues", "GET", rep+"/errorIssues:search?pageSize=100&"+interval, nil, "errorIssues", 500) == nil {
 		// the interval is optional; some accounts' data refuses one
 		delete(r.Errors, "issues")
-		get("issues", "GET", rep+"/errorIssues:search?pageSize=100", nil)
+		get("issues", "GET", rep+"/errorIssues:search?pageSize=100", nil, "errorIssues", 500)
 	}
-	get("reports", "GET", rep+"/errorReports:search?pageSize=30", nil)
+	get("reports", "GET", rep+"/errorReports:search?pageSize=30", nil, "errorReports", 30)
 	l.OK("error issues and reports read")
 	if len(r.Sections) == 0 {
 		return r, errors.New("Google Play answered nothing; see the errors above")

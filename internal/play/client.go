@@ -13,12 +13,14 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"ella.to/relix/internal/out"
+	"ella.to/relix/internal/retry"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -111,19 +113,38 @@ func (p *Client) Token(ctx context.Context) (string, error) {
 		"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"},
 		"assertion":  {signing + "." + base64.RawURLEncoding.EncodeToString(sig)},
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "POST", p.tokenURI, strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	p.l.Starting("Google sign-in as %s", p.email)
-	start := time.Now()
-	resp, err := p.http.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("Google sign-in: %w", err)
+	var raw []byte
+	var resp *http.Response
+	for attempt := 0; ; attempt++ {
+		tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		req, _ := http.NewRequestWithContext(tctx, "POST", p.tokenURI, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		p.l.Starting("Google sign-in as %s", p.email)
+		start := time.Now()
+		var err error
+		resp, err = p.http.Do(req)
+		status := 0
+		if err == nil {
+			raw, _ = io.ReadAll(resp.Body)
+			resp.Body.Close()
+			status = resp.StatusCode
+			p.l.Call("Google sign-in as %s → %s (%s)", p.email, resp.Status, out.Since(start))
+		}
+		cancel()
+		// Signing in changes nothing: as safe to repeat as a GET.
+		if err != nil || status >= 300 {
+			if wait, ok := retry.After(ctx, attempt, http.MethodGet, status, err, ""); ok {
+				p.l.Warn("Google sign-in: retrying in %s", wait.Round(time.Second))
+				if retry.Sleep(ctx, wait) == nil {
+					continue
+				}
+			}
+		}
+		if err != nil {
+			return "", fmt.Errorf("Google sign-in: %w", err)
+		}
+		break
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	p.l.Call("Google sign-in as %s → %s (%s)", p.email, resp.Status, out.Since(start))
 	if resp.StatusCode != 200 {
 		return "", out.Fix(fmt.Errorf("Google refused the service account (%s): %s", resp.Status, strings.TrimSpace(string(raw))), URLServiceAccts,
 			"the key may have been deleted: the service account > Keys > Add key > JSON, then `relix vault set android.play.service_account --file <it>`")
@@ -154,48 +175,42 @@ func (p *Client) Do(ctx context.Context, method, u string, in any, r io.Reader, 
 }
 
 // do is Do with the raw upload's content type: images must be image/*.
+// A call refused for too many requests, or failing on Google's side when
+// it is safe to repeat, is tried again (package retry); a raw upload only
+// when it can be read again from the start (images, not the bundle).
 func (p *Client) do(ctx context.Context, method, u string, in any, r io.Reader, size int64, rawType string, result any) error {
-	tok, err := p.Token(ctx)
-	if err != nil {
-		return err
+	var payload []byte
+	if in != nil && r == nil {
+		payload, _ = json.Marshal(in)
 	}
-	var body io.Reader
-	ctype := ""
-	switch {
-	case r != nil:
-		body, ctype = r, rawType
-	case in != nil:
-		b, _ := json.Marshal(in)
-		body, ctype = bytes.NewReader(b), "application/json"
-	}
+	rewind, canRewind := r.(io.Seeker)
 	timeout := time.Minute
 	if r != nil {
 		timeout = 30 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	if ctype != "" {
-		req.Header.Set("Content-Type", ctype)
-	}
-	if r != nil {
-		req.ContentLength = size
-	}
 	short := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(u, playUpload), playBase), playReporting)
-	p.l.Starting("Google Play %s %s", method, short)
-	start := time.Now()
-	resp, err := p.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("Google Play %s %s: %w", method, short, err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	p.l.Call("Google Play %s %s → %s (%s)", method, short, resp.Status, out.Since(start))
-	if resp.StatusCode >= 300 {
+	for attempt := 0; ; attempt++ {
+		raw, status, retryAfter, err := p.send(ctx, method, u, short, payload, r, size, rawType, timeout)
+		if err == nil && status < 300 {
+			if result != nil && len(raw) > 0 {
+				return json.Unmarshal(raw, result)
+			}
+			return nil
+		}
+		if r == nil || canRewind {
+			if wait, ok := retry.After(ctx, attempt, method, status, err, retryAfter); ok {
+				p.l.Warn("Google Play %s: retrying in %s", or(http.StatusText(status), "no answer"), wait.Round(time.Second))
+				if retry.Sleep(ctx, wait) == nil {
+					if canRewind {
+						rewind.Seek(0, io.SeekStart)
+					}
+					continue
+				}
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("Google Play %s %s: %w", method, short, err)
+		}
 		var e struct {
 			Error struct{ Message string } `json:"error"`
 		}
@@ -204,12 +219,129 @@ func (p *Client) do(ctx context.Context, method, u string, in any, r io.Reader, 
 		if msg == "" {
 			msg = strings.TrimSpace(string(raw))
 		}
-		return &Error{Status: resp.StatusCode, Msg: fmt.Sprintf("Google Play said %d: %s", resp.StatusCode, msg)}
+		return &Error{Status: status, Msg: fmt.Sprintf("Google Play said %d: %s", status, msg)}
 	}
-	if result != nil && len(raw) > 0 {
-		return json.Unmarshal(raw, result)
+}
+
+// send makes one call, logged: the answer, its status and Retry-After.
+func (p *Client) send(ctx context.Context, method, u, short string, payload []byte, r io.Reader, size int64, rawType string, timeout time.Duration) ([]byte, int, string, error) {
+	tok, err := p.Token(ctx)
+	if err != nil {
+		return nil, 0, "", err
 	}
-	return nil
+	var body io.Reader
+	ctype := ""
+	switch {
+	case r != nil:
+		body, ctype = r, rawType
+	case payload != nil:
+		body, ctype = bytes.NewReader(payload), "application/json"
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	if ctype != "" {
+		req.Header.Set("Content-Type", ctype)
+	}
+	if r != nil {
+		req.ContentLength = size
+	}
+	p.l.Starting("Google Play %s %s", method, short)
+	start := time.Now()
+	resp, err := p.http.Do(req)
+	if err != nil {
+		p.l.Call("Google Play %s %s: %v", method, short, err)
+		return nil, 0, "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	p.l.Call("Google Play %s %s → %s (%s)", method, short, resp.Status, out.Since(start))
+	return raw, resp.StatusCode, resp.Header.Get("Retry-After"), nil
+}
+
+func or(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// maxPages bounds Pages.
+const maxPages = 20
+
+// Pages calls a list method page after page, merging the items under key,
+// until there is no next page or there are max of them (0: no limit). The
+// page token goes as androidpublisher's token, the Reporting API's
+// pageToken, or a POST body's pageToken.
+func (p *Client) Pages(ctx context.Context, method, u string, body map[string]any, key string, max int) (json.RawMessage, error) {
+	var first map[string]json.RawMessage
+	var items []json.RawMessage
+	next := ""
+	for page := 0; page < maxPages; page++ {
+		pu, pb := u, body
+		if next != "" {
+			if method == http.MethodGet {
+				param, sep := "token", "?"
+				if strings.HasPrefix(u, playReporting) {
+					param = "pageToken"
+				}
+				if strings.Contains(u, "?") {
+					sep = "&"
+				}
+				pu = u + sep + param + "=" + url.QueryEscape(next)
+			} else {
+				pb = maps.Clone(body)
+				pb["pageToken"] = next
+			}
+		}
+		var in any
+		if pb != nil {
+			in = pb
+		}
+		var m map[string]json.RawMessage
+		if err := p.Do(ctx, method, pu, in, nil, 0, &m); err != nil {
+			return nil, err
+		}
+		if first == nil {
+			first = m
+		}
+		var got []json.RawMessage
+		json.Unmarshal(m[key], &got)
+		items = append(items, got...)
+		if next = nextToken(m); next == "" || max > 0 && len(items) >= max {
+			break
+		}
+	}
+	if first == nil {
+		first = map[string]json.RawMessage{}
+	}
+	if max > 0 && len(items) > max {
+		items = items[:max]
+	}
+	if len(items) > 0 {
+		first[key], _ = json.Marshal(items)
+	}
+	delete(first, "nextPageToken")
+	delete(first, "tokenPagination")
+	return json.Marshal(first)
+}
+
+// nextToken is a list answer's next page: nextPageToken, or
+// tokenPagination.nextPageToken (reviews).
+func nextToken(m map[string]json.RawMessage) string {
+	var tok string
+	if json.Unmarshal(m["nextPageToken"], &tok) == nil && tok != "" {
+		return tok
+	}
+	var tp struct {
+		NextPageToken string `json:"nextPageToken"`
+	}
+	json.Unmarshal(m["tokenPagination"], &tp)
+	return tp.NextPageToken
 }
 
 func (p *Client) App() string { return playBase + p.pkg }
