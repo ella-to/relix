@@ -153,7 +153,7 @@ func androidBuild(ctx context.Context, cmd *cli.Command) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { r.l.Done(err) }()
+	defer func() { err = r.l.Done(err) }()
 	r.l.Title("Building %s for Google Play (no upload)", r.cfg.App.Name)
 	key, java, done, _, err := r.androidPreflight(ctx, false)
 	defer done()
@@ -172,7 +172,7 @@ func androidRelease(ctx context.Context, cmd *cli.Command) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { r.l.Done(err) }()
+	defer func() { err = r.l.Done(err) }()
 	a := &r.cfg.Android
 	if t := cmd.String("track"); t != "" {
 		a.Track = t
@@ -251,7 +251,7 @@ func androidListing(ctx context.Context, cmd *cli.Command) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { r.l.Done(err) }()
+	defer func() { err = r.l.Done(err) }()
 	dry := cmd.Bool("dry-run")
 	a := r.cfg.Android
 	r.l.Title("The Google Play store listing%s", map[bool]string{true: " (dry run: nothing changes)"}[dry])
@@ -292,7 +292,7 @@ func androidReport(ctx context.Context, cmd *cli.Command) (err error) {
 		return err
 	}
 	r.l.ToStderr()
-	defer func() { r.l.Done(err) }()
+	defer func() { err = r.l.Done(err) }()
 	format := cmd.String("format")
 	if format != "md" && format != "json" {
 		return fmt.Errorf("--format %q: md or json", format)
@@ -323,7 +323,7 @@ func androidKeystore(ctx context.Context, cmd *cli.Command) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { r.l.Done(err) }()
+	defer func() { err = r.l.Done(err) }()
 	r.l.Title("Making the Android upload key")
 	r.l.Step("Generating the key")
 	java, _ := gradle.JavaHome()

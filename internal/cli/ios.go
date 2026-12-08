@@ -158,7 +158,7 @@ func iosBuild(ctx context.Context, cmd *cli.Command) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { r.l.Done(err) }()
+	defer func() { err = r.l.Done(err) }()
 	r.l.Title("Building %s for iOS (no upload)", r.cfg.App.Name)
 	if _, _, err := r.iosPreflight(ctx); err != nil {
 		return err
@@ -176,7 +176,7 @@ func iosRelease(ctx context.Context, cmd *cli.Command) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { r.l.Done(err) }()
+	defer func() { err = r.l.Done(err) }()
 	r.l.Title("Releasing %s to the App Store", r.cfg.App.Name)
 	api, app, err := r.iosPreflight(ctx)
 	if err != nil {
@@ -237,7 +237,7 @@ func iosStatus(ctx context.Context, cmd *cli.Command) (err error) {
 		return err
 	}
 	r.l.ToStderr()
-	defer func() { r.l.Done(err) }()
+	defer func() { err = r.l.Done(err) }()
 	r.l.Title("Reading App Store Connect")
 	r.l.Step("App Store Connect")
 	api, app, err := r.asc(ctx)
@@ -257,7 +257,7 @@ func iosScreenshots(ctx context.Context, cmd *cli.Command) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { r.l.Done(err) }()
+	defer func() { err = r.l.Done(err) }()
 	dry := cmd.Bool("dry-run")
 	r.l.Title("App Store screenshots%s", map[bool]string{true: " (dry run: nothing changes)"}[dry])
 	r.l.Step("App Store Connect")
@@ -306,7 +306,7 @@ func iosSubmit(ctx context.Context, cmd *cli.Command) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { r.l.Done(err) }()
+	defer func() { err = r.l.Done(err) }()
 	r.l.Title("Submitting %s to App Review", r.cfg.App.Name)
 	r.l.Step("App Store Connect")
 	api, app, err := r.asc(ctx)

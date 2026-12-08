@@ -301,8 +301,9 @@ func (l *Logger) Explain(err error) {
 	}
 }
 
-// Done closes the run: the result, how long it took, and where the logs are.
-func (l *Logger) Done(err error) {
+// Done closes the run: the result, how long it took, and where the logs
+// are. It returns err marked Reported, so it isn't printed twice.
+func (l *Logger) Done(err error) error {
 	if l.github && l.grouped {
 		l.raw("::endgroup::")
 		l.grouped = false
@@ -321,7 +322,17 @@ func (l *Logger) Done(err error) {
 		l.emit(false, seg{faint, "  session log: " + l.file.Name()})
 		l.file.Close()
 	}
+	if err != nil {
+		return &Reported{err}
+	}
+	return nil
 }
+
+// Reported is an error a run has already shown, advice and all.
+type Reported struct{ Err error }
+
+func (r *Reported) Error() string { return r.Err.Error() }
+func (r *Reported) Unwrap() error { return r.Err }
 
 // Advice is an error with what to do about it, and where.
 type Advice struct {

@@ -37,10 +37,21 @@ func start(cmd *cli.Command, name string, steps int) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &run{cmd: cmd, cfg: cfg, l: out.New(cfg.LogDir(), name, steps, out.Options{Verbose: cmd.Bool("verbose"), CI: ciMode(cmd)})}
-	r.l.Secret(cfg.Android.Signing.Password)
-	r.l.Secret(cfg.Android.Signing.KeyPassword)
-	return r, nil
+	return newRun(cmd, cfg, out.New(cfg.LogDir(), name, steps, logOptions(cmd))), nil
+}
+
+// newRun is a run with its logger; cfg may be nil (doctor, before init).
+func newRun(cmd *cli.Command, cfg *config.Config, l *out.Logger) *run {
+	if cfg != nil {
+		l.Secret(cfg.Android.Signing.Password)
+		l.Secret(cfg.Android.Signing.KeyPassword)
+	}
+	return &run{cmd: cmd, cfg: cfg, l: l}
+}
+
+// logOptions: --verbose and --ci.
+func logOptions(cmd *cli.Command) out.Options {
+	return out.Options{Verbose: cmd.Bool("verbose"), CI: ciMode(cmd)}
 }
 
 // ciMode: --ci, or a CI runner (they set CI: true, 1, or their name).
