@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"ella.to/relix/internal/out"
+	"ella.to/relix/internal/retry"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -26,6 +27,7 @@ import (
 
 // Client is the API, as one key.
 type Client struct {
+	base          string // ascBase; a test server in tests
 	keyID, issuer string
 	key           *ecdsa.PrivateKey
 	l             *out.Logger
@@ -57,7 +59,7 @@ func New(l *out.Logger, keyID, issuer string, pemKey []byte) (*Client, error) {
 	if !ok {
 		return nil, errors.New("the .p8 key is not an App Store Connect (EC) key")
 	}
-	return &Client{keyID: keyID, issuer: issuer, key: ec, l: l, http: &http.Client{Timeout: 60 * time.Second}}, nil
+	return &Client{base: ascBase, keyID: keyID, issuer: issuer, key: ec, l: l, http: &http.Client{Timeout: 60 * time.Second}}, nil
 }
 
 // token is a JWT good for 15 minutes (Apple allows 20), made afresh when
@@ -105,49 +107,94 @@ func (r Resource) Str(k string) string {
 
 // List is a page of them.
 type List struct {
-	Data []Resource `json:"data"`
+	Data  []Resource `json:"data"`
+	Links struct {
+		Next string `json:"next"`
+	} `json:"links"`
 }
 
-// Do calls the API, logging the call and how it went.
-func (a *Client) Do(ctx context.Context, method, path string, q url.Values, in, result any) error {
-	tok, err := a.token()
-	if err != nil {
-		return err
+// maxPages bounds All: 50 pages is thousands of resources.
+const maxPages = 50
+
+// All gets every page of a list, following links.next.
+func (a *Client) All(ctx context.Context, path string, q url.Values, list *List) error {
+	*list = List{}
+	next := path
+	for page := 0; next != "" && page < maxPages; page++ {
+		var l List
+		if err := a.Do(ctx, "GET", next, q, nil, &l); err != nil {
+			return err
+		}
+		list.Data = append(list.Data, l.Data...)
+		next, q = l.Links.Next, nil // the next link carries the query
 	}
-	u := ascBase + path
+	return nil
+}
+
+// Do calls the API, logging the call and how it went. path is from the
+// API's root, or a whole URL (a list's next page). A call refused for
+// too many requests, or failing on Apple's side when it is safe to
+// repeat, is tried again (package retry).
+func (a *Client) Do(ctx context.Context, method, path string, q url.Values, in, result any) error {
+	u := path
+	if !strings.HasPrefix(path, "https://") && !strings.HasPrefix(path, "http://") {
+		u = a.base + path
+	}
+	path = strings.TrimPrefix(u, a.base)
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	var body io.Reader
+	var payload []byte
 	if in != nil {
-		b, _ := json.Marshal(in)
-		body = bytes.NewReader(b)
+		payload, _ = json.Marshal(in)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return err
+	for attempt := 0; ; attempt++ {
+		tok, err := a.token()
+		if err != nil {
+			return err
+		}
+		var body io.Reader
+		if payload != nil {
+			body = bytes.NewReader(payload)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, u, body)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		a.l.Starting("App Store Connect %s %s", method, path)
+		start := time.Now()
+		resp, err := a.http.Do(req)
+		if err != nil {
+			a.l.Call("App Store Connect %s %s: %v", method, path, err)
+			if wait, ok := retry.After(ctx, attempt, method, 0, err, ""); ok {
+				a.l.Warn("retrying in %s", wait.Round(time.Second))
+				if retry.Sleep(ctx, wait) == nil {
+					continue
+				}
+			}
+			return fmt.Errorf("App Store Connect %s %s: %w", method, path, err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		a.l.Call("App Store Connect %s %s → %s (%s)", method, path, resp.Status, out.Since(start))
+		if resp.StatusCode >= 300 {
+			if wait, ok := retry.After(ctx, attempt, method, resp.StatusCode, nil, resp.Header.Get("Retry-After")); ok {
+				a.l.Warn("App Store Connect answered %s: retrying in %s", resp.Status, wait.Round(time.Second))
+				if retry.Sleep(ctx, wait) == nil {
+					continue
+				}
+			}
+			return apiError(resp.StatusCode, raw)
+		}
+		if result != nil && len(raw) > 0 {
+			return json.Unmarshal(raw, result)
+		}
+		return nil
 	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	a.l.Starting("App Store Connect %s %s", method, path)
-	start := time.Now()
-	resp, err := a.http.Do(req)
-	if err != nil {
-		a.l.Call("%s %s: %v", method, path, err)
-		return fmt.Errorf("App Store Connect %s %s: %w", method, path, err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	a.l.Call("App Store Connect %s %s → %s (%s)", method, path, resp.Status, out.Since(start))
-	if resp.StatusCode >= 300 {
-		return apiError(resp.StatusCode, raw)
-	}
-	if result != nil && len(raw) > 0 {
-		return json.Unmarshal(raw, result)
-	}
-	return nil
 }
 
 // Error is the API refusing a call.
@@ -291,7 +338,7 @@ func (a *Client) WaitBuild(ctx context.Context, appID, store string, build int, 
 func (a *Client) Distribute(ctx context.Context, appID, buildID string, names []string) error {
 	var groups List
 	q := url.Values{"limit": {"200"}}
-	if err := a.Do(ctx, "GET", "/v1/apps/"+appID+"/betaGroups", q, nil, &groups); err != nil {
+	if err := a.All(ctx, "/v1/apps/"+appID+"/betaGroups", q, &groups); err != nil {
 		return err
 	}
 	byName := map[string]Resource{}

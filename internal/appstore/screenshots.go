@@ -96,7 +96,7 @@ func (a *Client) EditableVersion(ctx context.Context, appID string) (Resource, e
 // is the app's primary language, else the only one there is.
 func (a *Client) Localization(ctx context.Context, app, version Resource, locale string) (Resource, error) {
 	var locs List
-	if err := a.Do(ctx, "GET", "/v1/appStoreVersions/"+version.ID+"/appStoreVersionLocalizations", nil, nil, &locs); err != nil {
+	if err := a.All(ctx, "/v1/appStoreVersions/"+version.ID+"/appStoreVersionLocalizations", nil, &locs); err != nil {
 		return Resource{}, err
 	}
 	asked := locale
@@ -130,7 +130,7 @@ type ShotPlan struct {
 // nothing; the rest are returned to upload.
 func (a *Client) PlanShots(ctx context.Context, loc Resource, root string) ([]ShotPlan, error) {
 	var sets List
-	if err := a.Do(ctx, "GET", "/v1/appStoreVersionLocalizations/"+loc.ID+"/appScreenshotSets", nil, nil, &sets); err != nil {
+	if err := a.All(ctx, "/v1/appStoreVersionLocalizations/"+loc.ID+"/appScreenshotSets", nil, &sets); err != nil {
 		return nil, err
 	}
 	have := map[string]string{}

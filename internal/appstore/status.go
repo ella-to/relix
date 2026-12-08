@@ -51,7 +51,7 @@ func (a *Client) Status(ctx context.Context, app Resource) (string, error) {
 		var waited []string
 		for _, s := range subs.Data {
 			var items List
-			a.Do(ctx, "GET", "/v1/reviewSubmissions/"+s.ID+"/items", nil, nil, &items)
+			a.All(ctx, "/v1/reviewSubmissions/"+s.ID+"/items", nil, &items)
 			var states []string
 			for _, it := range items.Data {
 				states = append(states, it.Str("state"))
@@ -71,7 +71,7 @@ func (a *Client) Status(ctx context.Context, app Resource) (string, error) {
 	}
 
 	var groups List
-	if err := a.Do(ctx, "GET", "/v1/apps/"+app.ID+"/subscriptionGroups", nil, nil, &groups); err != nil {
+	if err := a.All(ctx, "/v1/apps/"+app.ID+"/subscriptionGroups", nil, &groups); err != nil {
 		p("\n(subscriptions: %v)", err)
 	} else if len(groups.Data) > 0 {
 		p("\n## Subscriptions\n")
@@ -79,7 +79,7 @@ func (a *Client) Status(ctx context.Context, app Resource) (string, error) {
 		p("|---|---|---|")
 		for _, g := range groups.Data {
 			var subs List
-			a.Do(ctx, "GET", "/v1/subscriptionGroups/"+g.ID+"/subscriptions", nil, nil, &subs)
+			a.All(ctx, "/v1/subscriptionGroups/"+g.ID+"/subscriptions", nil, &subs)
 			for _, s := range subs.Data {
 				p("| %s | %s | %s |", g.Str("referenceName"), s.Str("productId"), s.Str("state"))
 			}
