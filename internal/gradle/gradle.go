@@ -53,6 +53,26 @@ func JavaHome() (dir, from string) {
 	return "", ""
 }
 
+// MinJava is the oldest JDK the Android Gradle plugin (8.x) runs on.
+const MinJava = 17
+
+// JavaVersion is the JDK's major version (17, 21, ...) and its version line.
+func JavaVersion(java string) (int, string, error) {
+	o, err := exec.Command(filepath.Join(java, "bin", "java"), "-version").CombinedOutput()
+	if err != nil {
+		return 0, "", fmt.Errorf("%s/bin/java -version: %v", java, err)
+	}
+	m := regexp.MustCompile(`version "(\d+)(?:\.(\d+))?`).FindStringSubmatch(string(o))
+	if m == nil {
+		return 0, firstLine(string(o)), fmt.Errorf("no version in %q", firstLine(string(o)))
+	}
+	major, _ := strconv.Atoi(m[1])
+	if major == 1 && m[2] != "" { // 1.8 is Java 8
+		major, _ = strconv.Atoi(m[2])
+	}
+	return major, firstLine(string(o)), nil
+}
+
 // SDK finds the Android SDK.
 func SDK() string {
 	home, _ := os.UserHomeDir()

@@ -8,11 +8,14 @@
 package xcode
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -49,19 +52,25 @@ type Archive struct {
 	BundleID, Version, Build, Sign string
 }
 
+// URLXcode is where Xcode is installed from.
+const URLXcode = "https://apps.apple.com/app/xcode/id497799835"
+
 // Check finds the tools and says which Xcode they are.
 func Check(l *out.Logger) (string, error) {
+	if runtime.GOOS != "darwin" {
+		return "", out.Fix(errors.New("iOS apps are built on macOS only"), "", "run the iOS commands on a Mac (a macOS runner in CI), or set ios.enabled = false here")
+	}
 	for _, tool := range []string{"xcodebuild", "xcrun", "plutil"} {
-		if _, err := l.Output("", nil, "which", tool); err != nil {
-			return "", fmt.Errorf("%s is not installed: install Xcode and run `xcode-select --install`", tool)
+		if _, err := exec.LookPath(tool); err != nil {
+			return "", out.Fix(fmt.Errorf("%s is not installed", tool), URLXcode, "install Xcode from the App Store, open it once, then: xcode-select --install")
 		}
 	}
 	o, err := l.Output("", nil, "xcodebuild", "-version")
 	if err != nil {
-		l.Hint("point the developer tools at the full Xcode app (not the Command Line Tools):")
-		l.Hint("  sudo xcode-select -s /Applications/Xcode.app/Contents/Developer")
-		l.Hint("then accept the license once: sudo xcodebuild -license accept")
-		return "", fmt.Errorf("xcodebuild does not work: %s", strings.Join(strings.Fields(o), " "))
+		return "", out.Fix(fmt.Errorf("xcodebuild does not work: %s", strings.Join(strings.Fields(o), " ")), URLXcode,
+			"point the developer tools at the full Xcode app (not the Command Line Tools):",
+			"  sudo xcode-select -s /Applications/Xcode.app/Contents/Developer",
+			"then accept the license once: sudo xcodebuild -license accept")
 	}
 	return strings.Join(strings.Fields(o), " "), nil
 }

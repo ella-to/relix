@@ -37,6 +37,12 @@ type Client struct {
 
 const ascBase = "https://api.appstoreconnect.apple.com"
 
+// URLKeys is where the API keys are made, and URLApps the apps.
+const (
+	URLKeys = "https://appstoreconnect.apple.com/access/integrations/api"
+	URLApps = "https://appstoreconnect.apple.com/apps"
+)
+
 // New signs in with the key: its ID, its issuer and the .p8 file.
 func New(l *out.Logger, keyID, issuer string, pemKey []byte) (*Client, error) {
 	block, _ := pem.Decode(pemKey)
@@ -165,13 +171,14 @@ func apiError(status int, raw []byte) error {
 	if msg == "" {
 		msg = strings.TrimSpace(string(raw))
 	}
+	err := &Error{Status: status, Msg: fmt.Sprintf("App Store Connect said %d: %s", status, msg)}
 	switch status {
 	case 401:
-		msg += " (the key ID, issuer ID or .p8 key is wrong, or the key was revoked)"
+		return out.Fix(err, URLKeys, "the key ID, issuer ID or .p8 key is wrong, or the key was revoked: compare them with Team Keys")
 	case 403:
-		msg += " (the API key's role is too low: give it Admin, or App Manager with access to Certificates, Identifiers & Profiles)"
+		return out.Fix(err, URLKeys, "the API key's role is too low: give it Admin (or App Manager with Certificates, Identifiers & Profiles)")
 	}
-	return &Error{Status: status, Msg: fmt.Sprintf("App Store Connect said %d: %s", status, msg)}
+	return err
 }
 
 // EnsureBundleID registers the bundle ID with Apple if it is not yet.

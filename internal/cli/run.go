@@ -88,11 +88,9 @@ func (r *run) asc(ctx context.Context) (*appstore.Client, appstore.Resource, err
 		return api, appstore.Resource{}, err
 	}
 	if !ok {
-		r.l.Warn("there is no app for %s in App Store Connect yet, and Apple's API cannot create one", i.BundleID)
-		r.l.Hint("1. https://appstoreconnect.apple.com/apps > + > New App")
-		r.l.Hint("2. platform iOS, name %q, bundle ID %s, any SKU, full access", r.cfg.App.Name, i.BundleID)
-		r.l.Hint("   (`relix ios release` registers the bundle ID first if it isn't)")
-		return api, appstore.Resource{}, errors.New("no App Store Connect app for " + i.BundleID)
+		return api, appstore.Resource{}, out.Fix(fmt.Errorf("no App Store Connect app for %s yet, and Apple's API can't make one", i.BundleID), appstore.URLApps,
+			"Apps > + > New App: platform iOS, name "+strconv.Quote(r.cfg.App.Name)+", bundle ID "+i.BundleID+", any SKU",
+			"(`relix ios release` registers the bundle ID first if it isn't)")
 	}
 	r.l.OK("app %q (Apple ID %s, primary language %s)", app.Str("name"), app.ID, app.Str("primaryLocale"))
 	return api, app, nil

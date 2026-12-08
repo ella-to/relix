@@ -48,6 +48,12 @@ const (
 	// (crash and ANR rates, error issues and reports) and anomalies.
 	playReporting = "https://playdeveloperreporting.googleapis.com/v1beta1/apps/"
 
+	// The pages to fix things on.
+	URLConsole      = "https://play.google.com/console"
+	URLUsers        = "https://play.google.com/console/users-and-permissions"
+	URLPublisherAPI = "https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com"
+	URLServiceAccts = "https://console.cloud.google.com/iam-admin/serviceaccounts"
+
 	scopePublisher = "https://www.googleapis.com/auth/androidpublisher"
 	scopeReporting = "https://www.googleapis.com/auth/playdeveloperreporting"
 )
@@ -119,7 +125,8 @@ func (p *Client) Token(ctx context.Context) (string, error) {
 	raw, _ := io.ReadAll(resp.Body)
 	p.l.Call("Google sign-in as %s → %s (%s)", p.email, resp.Status, out.Since(start))
 	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("Google refused the service account (%s): %s; the key may be deleted, make a new one", resp.Status, strings.TrimSpace(string(raw)))
+		return "", out.Fix(fmt.Errorf("Google refused the service account (%s): %s", resp.Status, strings.TrimSpace(string(raw))), URLServiceAccts,
+			"the key may have been deleted: the service account > Keys > Add key > JSON, then `relix vault set android.play.service_account --file <it>`")
 	}
 	var t struct {
 		AccessToken string `json:"access_token"`
@@ -208,24 +215,24 @@ func (p *Client) OpenEdit(ctx context.Context) (string, error) {
 	err := p.Do(ctx, "POST", p.App()+"/edits", map[string]any{}, nil, 0, &e)
 	var pe *Error
 	if errors.As(err, &pe) {
-		switch pe.Status {
-		case 404:
-			p.l.Warn("Google Play has no app %s yet (or the service account cannot see it)", p.pkg)
-			p.l.Hint("1. Play Console > Create app, with package %s", p.pkg)
-			p.l.Hint("2. the very first bundle must be uploaded by hand: `relix android build`,")
-			p.l.Hint("   then Testing > Internal testing > Create new release > upload the .aab it prints")
-			p.l.Hint("3. after that, `relix android release` does every release")
-		case 401, 403:
-			if strings.Contains(strings.ToLower(pe.Msg), "suspended") {
-				p.l.Warn("Google Play has suspended %s: nothing can be uploaded or changed until an appeal reinstates it", p.pkg)
-				p.l.Hint("Play Console > Policy status > the suspension > Appeal (see Relix's docs/store-review.md)")
-				p.l.Hint("don't publish it again under a new package name: Google treats that as evading the suspension")
-				break
-			}
-			p.l.Warn("the service account %s is not allowed into this Play account", p.email)
-			p.l.Hint("Play Console > Users and permissions > Invite new users > %s,", p.email)
-			p.l.Hint("with app access to %s and the Release permissions (and enable the", p.pkg)
-			p.l.Hint("Google Play Android Developer API in that Google Cloud project)")
+		switch {
+		case pe.Status == 404:
+			err = out.Fix(fmt.Errorf("Google Play has no app %s yet, or the service account can't see it: %w", p.pkg, err), URLConsole,
+				"1. Play Console > Create app, with package "+p.pkg,
+				"2. the very first bundle goes up by hand: `relix android build`, then",
+				"   Testing > Internal testing > Create new release > upload the .aab it prints",
+				"3. after that, `relix android release` does every release")
+		case strings.Contains(strings.ToLower(pe.Msg), "suspended"):
+			err = out.Fix(fmt.Errorf("Google Play has suspended %s; nothing can change until an appeal reinstates it: %w", p.pkg, err), URLConsole,
+				"Play Console > Policy status > the suspension > Appeal (see docs/store-review.md)",
+				"don't publish it again under a new package name: Google treats that as evading the suspension")
+		case pe.Status == 403 && (strings.Contains(pe.Msg, "has not been used") || strings.Contains(pe.Msg, "is disabled")):
+			err = out.Fix(fmt.Errorf("the Google Play Android Developer API is off in the service account's Cloud project: %w", err), URLPublisherAPI,
+				"enable it (in the project the service account belongs to), wait a few minutes, run again")
+		case pe.Status == 401 || pe.Status == 403:
+			err = out.Fix(fmt.Errorf("the service account %s is not allowed into this Play account: %w", p.email, err), URLUsers,
+				"Play Console > Users and permissions > Invite new users > "+p.email+",",
+				"with access to "+p.pkg+" and the Release permissions; access can take a day to start working")
 		}
 	}
 	return e.ID, err
