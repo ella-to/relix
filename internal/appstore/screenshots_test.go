@@ -35,3 +35,18 @@ func TestReadShots(t *testing.T) {
 		t.Fatal("a missing folder should be no screenshots")
 	}
 }
+
+// A 409 is "already done" only when Apple says so: it also means invalid data.
+func TestAlready(t *testing.T) {
+	cases := map[error]bool{
+		apiError(409, []byte(`{"errors":[{"title":"The request entity already exists.","detail":"An attribute value has already been used."}]}`)):        true,
+		apiError(409, []byte(`{"errors":[{"title":"The provided entity is invalid.","detail":"Beta App Description is required to submit a build."}]}`)): false,
+		apiError(404, []byte(`{"errors":[{"title":"already"}]}`)):                                                                                        false,
+		nil: false,
+	}
+	for err, want := range cases {
+		if got := Already(err); got != want {
+			t.Errorf("Already(%v) = %v", err, got)
+		}
+	}
+}

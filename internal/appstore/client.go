@@ -158,6 +158,14 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Msg }
 
+// Already reports whether err is a 409 Conflict saying the thing is
+// already done. Apple answers 409 for invalid data too, which must not
+// pass for done.
+func Already(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == 409 && strings.Contains(strings.ToLower(e.Msg), "already")
+}
+
 func apiError(status int, raw []byte) error {
 	var e struct {
 		Errors []struct{ Code, Title, Detail string } `json:"errors"`
@@ -306,10 +314,9 @@ func (a *Client) Distribute(ctx context.Context, appID, buildID string, names []
 		}
 		in := map[string]any{"data": []map[string]any{{"type": "builds", "id": buildID}}}
 		err := a.Do(ctx, "POST", "/v1/betaGroups/"+g.ID+"/relationships/builds", nil, in, nil)
-		var ae *Error
 		switch {
-		case errors.As(err, &ae) && ae.Status == 409:
-			a.l.Skip("group %q already has this build (%s)", name, ae.Msg)
+		case Already(err):
+			a.l.Skip("group %q already has this build", name)
 		case err != nil:
 			return err
 		default:
@@ -328,9 +335,8 @@ func (a *Client) Distribute(ctx context.Context, appID, buildID string, names []
 		"relationships": map[string]any{"build": map[string]any{"data": map[string]any{"type": "builds", "id": buildID}}},
 	}}
 	err := a.Do(ctx, "POST", "/v1/betaAppReviewSubmissions", nil, in, nil)
-	var ae *Error
 	switch {
-	case errors.As(err, &ae) && ae.Status == 409:
+	case Already(err):
 		a.l.Skip("already submitted for beta review")
 	case err != nil:
 		a.l.Warn("beta review submission failed: %v", err)

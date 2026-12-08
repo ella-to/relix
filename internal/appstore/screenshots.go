@@ -77,7 +77,8 @@ var ErrLocked = errors.New("no App Store version can be edited now: one waiting 
 // EditableVersion is the app's iOS version that can be edited now.
 func (a *Client) EditableVersion(ctx context.Context, appID string) (Resource, error) {
 	var versions List
-	if err := a.Do(ctx, "GET", "/v1/apps/"+appID+"/appStoreVersions", url.Values{"filter[platform]": {"IOS"}, "limit": {"10"}}, nil, &versions); err != nil {
+	q := url.Values{"filter[platform]": {"IOS"}, "filter[appVersionState]": {strings.Join(Editable, ",")}, "limit": {"10"}}
+	if err := a.Do(ctx, "GET", "/v1/apps/"+appID+"/appStoreVersions", q, nil, &versions); err != nil {
 		return Resource{}, err
 	}
 	for _, v := range versions.Data {

@@ -112,8 +112,7 @@ func (a *Client) Submit(ctx context.Context, appID string, p SubmitPlan) error {
 		},
 	}}
 	err := a.Do(ctx, "POST", "/v1/reviewSubmissionItems", nil, item, nil)
-	var ae *Error
-	if errors.As(err, &ae) && ae.Status == 409 {
+	if Already(err) {
 		a.l.Skip("the version is already in the submission")
 	} else if err != nil {
 		return err
