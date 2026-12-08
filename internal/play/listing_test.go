@@ -1,6 +1,8 @@
 package play
 
 import (
+	"context"
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -53,5 +55,15 @@ func TestListing(t *testing.T) {
 	img(t, filepath.Join(dir, "phone", "03.png"), 1080, 2500) // too long
 	if _, err := ReadImages(dir); err == nil {
 		t.Fatal("a screenshot more than twice as long as wide passed")
+	}
+}
+
+// A staged rollout needs its share of users, refused before any call.
+func TestStagedRolloutNeedsFraction(t *testing.T) {
+	for _, f := range []float64{0, 1, 1.5} {
+		err := (&Client{}).Release(context.Background(), "edit", "production", Release{Status: "inProgress", Fraction: f})
+		if !errors.Is(err, ErrNoFraction) {
+			t.Errorf("fraction %v: %v", f, err)
+		}
 	}
 }

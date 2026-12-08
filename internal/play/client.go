@@ -147,8 +147,14 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Msg }
 
-// Do calls the API. body may be JSON (in) or a raw upload (r, with size).
+// Do calls the API. body may be JSON (in) or a raw upload (r, with size),
+// sent as application/octet-stream: an App Bundle.
 func (p *Client) Do(ctx context.Context, method, u string, in any, r io.Reader, size int64, result any) error {
+	return p.do(ctx, method, u, in, r, size, "application/octet-stream", result)
+}
+
+// do is Do with the raw upload's content type: images must be image/*.
+func (p *Client) do(ctx context.Context, method, u string, in any, r io.Reader, size int64, rawType string, result any) error {
 	tok, err := p.Token(ctx)
 	if err != nil {
 		return err
@@ -157,7 +163,7 @@ func (p *Client) Do(ctx context.Context, method, u string, in any, r io.Reader, 
 	ctype := ""
 	switch {
 	case r != nil:
-		body, ctype = r, "application/octet-stream"
+		body, ctype = r, rawType
 	case in != nil:
 		b, _ := json.Marshal(in)
 		body, ctype = bytes.NewReader(b), "application/json"
@@ -318,11 +324,30 @@ func (p *progress) Read(b []byte) (int, error) {
 	return n, err
 }
 
+// Release is one release on a track.
+type Release struct {
+	Name, Status string
+	Code         int64
+	// Notes, in Language (the listing's), are what's new.
+	Notes, Language string
+	// Fraction is the share of users a staged rollout (inProgress) reaches.
+	Fraction float64
+}
+
+// ErrNoFraction: a staged rollout without its share of users.
+var ErrNoFraction = errors.New("a staged rollout (status inProgress) needs the share of users it reaches: --rollout 0.1 is 10%")
+
 // Release puts the version code on the track.
-func (p *Client) Release(ctx context.Context, edit, track, name, status, notes string, code int64) error {
-	rel := map[string]any{"name": name, "versionCodes": []string{fmt.Sprint(code)}, "status": status}
-	if notes != "" {
-		rel["releaseNotes"] = []map[string]string{{"language": "en-US", "text": notes}}
+func (p *Client) Release(ctx context.Context, edit, track string, r Release) error {
+	rel := map[string]any{"name": r.Name, "versionCodes": []string{fmt.Sprint(r.Code)}, "status": r.Status}
+	switch {
+	case r.Status == "inProgress" && (r.Fraction <= 0 || r.Fraction >= 1):
+		return ErrNoFraction
+	case r.Status == "inProgress" || r.Status == "halted" && r.Fraction > 0:
+		rel["userFraction"] = r.Fraction
+	}
+	if r.Notes != "" {
+		rel["releaseNotes"] = []map[string]string{{"language": r.Language, "text": r.Notes}}
 	}
 	body := map[string]any{"track": track, "releases": []any{rel}}
 	return p.Do(ctx, "PUT", p.App()+"/edits/"+edit+"/tracks/"+track, body, nil, 0, nil)

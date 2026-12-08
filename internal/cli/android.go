@@ -12,6 +12,7 @@ import (
 
 	"ella.to/relix/internal/config"
 	"ella.to/relix/internal/gradle"
+	"ella.to/relix/internal/out"
 	"ella.to/relix/internal/play"
 )
 
@@ -26,6 +27,7 @@ func androidCommand() *cli.Command {
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "track", Usage: "internal, alpha, beta or production (default: android.track)"},
 					&cli.StringFlag{Name: "status", Usage: "completed, draft or inProgress (default: android.release_status)"},
+					&cli.FloatFlag{Name: "rollout", Usage: "a staged rollout to this share of users, 0.1 for 10% (status inProgress)"},
 					&cli.StringFlag{Name: "notes", Usage: "what's new (default: android.release_notes)"},
 					&cli.BoolFlag{Name: "listing", Usage: "send the store listing (texts, images, screenshots) with the release"},
 				},
@@ -183,6 +185,13 @@ func androidRelease(ctx context.Context, cmd *cli.Command) (err error) {
 	if n := cmd.String("notes"); n != "" {
 		a.ReleaseNotes = n
 	}
+	rollout := cmd.Float("rollout")
+	if rollout != 0 {
+		a.ReleaseStatus = "inProgress"
+	}
+	if a.ReleaseStatus == "inProgress" && (rollout <= 0 || rollout >= 1) {
+		return out.Fix(play.ErrNoFraction, config.URLReleaseStatus, "e.g. relix android release --track production --rollout 0.2; later releases raise it, 1 is everyone (status completed)")
+	}
 	r.l.Title("Releasing %s to Google Play (%s track)", r.cfg.App.Name, a.Track)
 	key, java, done, api, err := r.androidPreflight(ctx, true)
 	defer done()
@@ -215,19 +224,19 @@ func androidRelease(ctx context.Context, cmd *cli.Command) (err error) {
 		r.l.Warn("the bundle's versionCode is %d, not %d: build.gradle should take relix.versionCode, or set android.version_file", code, r.v.Build)
 	}
 	name := fmt.Sprintf("%s (%d)", r.v.Full, code)
-	status := a.ReleaseStatus
-	err = api.Release(ctx, edit, a.Track, name, status, a.ReleaseNotes, code)
+	rel := play.Release{Name: name, Status: a.ReleaseStatus, Code: code, Notes: a.ReleaseNotes, Language: a.Language, Fraction: rollout}
+	err = api.Release(ctx, edit, a.Track, rel)
 	var pe *play.Error
 	if errors.As(err, &pe) && strings.Contains(strings.ToLower(pe.Msg), "draft app") {
 		r.l.Warn("the app has never been published, and Play takes only draft releases until it is")
 		r.l.Hint("retrying as a draft; roll it out in the Play Console once the store listing is complete")
-		status = "draft"
-		err = api.Release(ctx, edit, a.Track, name, status, a.ReleaseNotes, code)
+		rel.Status = "draft"
+		err = api.Release(ctx, edit, a.Track, rel)
 	}
 	if err != nil {
 		return err
 	}
-	r.l.OK("release %q on track %q as %s", name, a.Track, status)
+	r.l.OK("release %q on track %q as %s", name, a.Track, rel.Status)
 	if cmd.Bool("listing") {
 		if err := api.UpdateListing(ctx, edit, r.cfg.Abs(a.Listing), a.Language, play.Contact{Email: a.ContactEmail, Website: a.ContactWebsite}, false); err != nil {
 			return err
@@ -240,7 +249,7 @@ func androidRelease(ctx context.Context, cmd *cli.Command) (err error) {
 	}
 	committed = true
 	r.l.OK("committed: %s is on the %s track, and Play reviews the changes", name, a.Track)
-	if status == "draft" {
+	if rel.Status == "draft" {
 		r.l.Info("it is a draft: Play Console > Testing > %s > Edit release > Review > Start rollout", a.Track)
 	}
 	return nil

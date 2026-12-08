@@ -1,6 +1,7 @@
 package play
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -141,7 +142,7 @@ func (p *Client) UpdateListing(ctx context.Context, edit, dir, lang string, cont
 		p.l.OK("listing %s: %q, %d-character description", lang, t.Title, utf8.RuneCountInString(t.FullDescription))
 	}
 	if contact.Email != "" || contact.Website != "" {
-		details := map[string]any{"defaultLanguage": lang}
+		details := map[string]any{} // defaultLanguage left as it is
 		if contact.Email != "" {
 			details["contactEmail"] = contact.Email
 		}
@@ -185,7 +186,7 @@ func (p *Client) UpdateListing(ctx context.Context, edit, dir, lang string, cont
 		}
 		for _, f := range set.Files {
 			up := playUpload + p.pkg + "/edits/" + edit + "/listings/" + lang + "/" + set.Kind + "?uploadType=media"
-			if err := p.Do(ctx, "POST", up, nil, strings.NewReader(string(f.Data)), int64(len(f.Data)), nil); err != nil {
+			if err := p.do(ctx, "POST", up, nil, bytes.NewReader(f.Data), int64(len(f.Data)), "image/png", nil); err != nil {
 				return fmt.Errorf("%s: %w", f.Path, err)
 			}
 		}
