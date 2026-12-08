@@ -10,7 +10,7 @@ the user's guide; docs/store-review.md is the review checklist.
 | Path | What |
 | --- | --- |
 | `main.go` | runs `cli.Command()` |
-| `internal/cli/` | the commands: `cli.go` (root, `version`), `init.go`, `doctor.go`, `ios.go`, `android.go`; `run.go` is the shared plumbing (config, logger, store sign-in, hooks, version files) |
+| `internal/cli/` | the commands: `cli.go` (root, `version`), `init.go`, `doctor.go`, `ios.go`, `android.go`, `devices.go` (`relix devices`), `runapp.go` (`relix run`); `run.go` is the shared plumbing (config, logger, store sign-in, hooks, version files) |
 | `internal/config/` | `Config` (TOML), `Load` (found walking up from the working folder), `Default`, environment overrides for CI, `Write` (a commented template), the settings tables with their checks (`check.go`), each setting's help and link (`help.go`) |
 | `internal/version/` | the version from git: date-commit, the store's numbers, the commit count as the build |
 | `internal/out/` | the logger: steps, checks (`Begin` then `OK`/`Fail`/`Warn`), API calls, `Run` for commands (own log file, heartbeat, tail on failure), errors with advice (`Fix`), color on a terminal, `--ci`, secret masking |
@@ -18,6 +18,7 @@ the user's guide; docs/store-review.md is the review checklist.
 | `internal/play/` | Google Play Developer API: `client.go` (service account, edits, bundles, tracks, `Commit`), `listing.go`, `report.go` (+ Reporting API) |
 | `internal/xcode/` | `xcodebuild` archive and upload, automatic signing through the API key |
 | `internal/gradle/` | `bundleRelease` signed through `android.injected.signing.*`, JDK and SDK lookup, upload keys |
+| `internal/sim/` | iOS simulators (`xcrun simctl`) and Android emulators (AVDs read from their `.ini` files, `emulator` started detached, `adb`, `avdmanager`, `sdkmanager`): devices, OS versions, install and launch |
 | `internal/images/` | PNGs re-encoded as 8-bit RGB (both stores) |
 | `internal/vault/` | the encrypted vault: ML-KEM-768 + HKDF-SHA256 + AES-256-GCM for the secrets, ML-DSA-65 over the file, Argon2id over the private keys |
 | `internal/cli/vault.go` | `relix vault`, the passphrase sources (`--key`, `--key-file`, `RELIX_PASSPHRASE`, prompt), `run.unlock` |
@@ -55,7 +56,8 @@ the user's guide; docs/store-review.md is the review checklist.
 
 ## Testing
 
-`go test ./...`. Store calls aren't mocked: what can be checked offline
+`go test ./...`. `internal/sim` reads simctl's JSON and AVD files from
+fixtures, and lists this computer's devices read-only. Store calls aren't mocked: what can be checked offline
 is (config round trips, versions, image formats, listing limits, keystore
 generation with a real `keytool`). Against a real project, run read-only
 first (`relix doctor`, `relix ios status`, `--dry-run`), in a throwaway
