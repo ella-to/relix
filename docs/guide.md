@@ -10,7 +10,8 @@ release.
 | [Android](#android) | $25 once | ~45 min, plus Google's identity check (days); new personal accounts test for 14 days first |
 | [macOS](#macos-signing-and-notarizing) | the same Apple membership | ~20 min |
 
-Run `relix doctor` after each step: it says what's still missing, and links
+Before any of it, `relix run ios` and `relix run android` run the app on
+a simulator or emulator: no account needed. Run `relix doctor` after each step: it says what's still missing, and links
 the page to fix it on.
 
 ---
@@ -57,6 +58,7 @@ now), any SKU.
 relix init          # finds the project, scheme, team; asks for the key
 relix vault init --remove-plaintext
 relix doctor
+relix run ios       # try it on a simulator first
 relix ios release   # build, sign, upload, TestFlight
 ```
 
@@ -146,6 +148,7 @@ Access can take up to a day to start working.
 ```sh
 relix vault init --remove-plaintext
 relix doctor
+relix run android                       # try it on an emulator first
 relix android release --track internal
 ```
 

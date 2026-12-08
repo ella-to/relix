@@ -1,8 +1,8 @@
 # Relix
 
 Relix takes an iOS and Android app from a commit to the stores' review, from
-one command line, for any project: a **version from git**, the **native
-builds** signed with the stores' keys, **uploads**, **TestFlight**, **Play
+one command line, for any project: **runs on simulators and emulators**, a
+**version from git**, the **native builds** signed with the stores' keys, **uploads**, **TestFlight**, **Play
 tracks**, the **store listing and screenshots**, **App Review submission**,
 and **read-only reports** of where each store stands.
 
@@ -12,6 +12,7 @@ cd my-app
 relix init          # writes .relix/config.toml: finds what it can, asks the rest
 relix vault init    # encrypts every key and password into .relix/vault
 relix doctor        # checks everything; each problem comes with a link to fix it
+relix run ios       # builds and runs it on a simulator, made and booted if needed
 relix ios release --screenshots --submit
 relix android release --track production --listing
 ```
@@ -23,6 +24,7 @@ signing a macOS app.
 | | |
 | --- | --- |
 | [Commands](#commands) | everything Relix does |
+| [Simulators](#simulators-and-emulators) | running the app, and the devices it runs on |
 | [Doctor](#doctor) | what it checks, and how it tells you |
 | [Settings](#settings) | every setting, and the page where you get it |
 | [Secrets](#secrets) | the encrypted vault and its passphrase |
@@ -42,6 +44,16 @@ what that taught about getting through review.
 | `relix init` | writes `.relix/config.toml` |
 | `relix doctor [--offline]` | checks tools, config, secrets and both stores; changes nothing |
 | `relix version [--write]` | the version this commit releases as |
+| **Simulators** ([more](#simulators-and-emulators)) | |
+| `relix run [ios\|android]` | build, then run on a simulator or emulator |
+| `  --os V --model M` | on this OS version and kind of device (made if missing) |
+| `  --device NAME` | on this device |
+| `  --logs` | ...and follow the app's output |
+| `relix devices [ios\|android]` | the devices, running ones marked ● |
+| `relix devices create ios\|android --os V [--model M]` | make one |
+| `relix devices boot\|shutdown NAME` | start (and wait until ready), stop |
+| `relix devices delete NAME... [-y]` | delete, with apps and data |
+| `relix devices os`, `models`, `download` | OS versions installed, device kinds, get another OS |
 | **iOS** | |
 | `relix ios release` | build → sign → upload → wait for processing → TestFlight groups |
 | `  --screenshots` | ...and upload the screenshots |
@@ -83,7 +95,7 @@ everything at once:
 
 | Step | Checks |
 | --- | --- |
-| Tools | git; Xcode (for iOS); a JDK 17+ and the Android SDK (for Android) |
+| Tools | git; Xcode (for iOS); a JDK 17+ and the Android SDK (for Android); simulators and emulators (warnings: only `relix run` needs them) |
 | Config | the file reads, has no typos, isn't readable by others, `.relix/` is git-ignored |
 | Secrets | the vault's signature, then unlocking it; secrets still lying in the clear |
 | Settings | every setting is set *and* well formed; the version from git; the upload key opens |
@@ -100,6 +112,44 @@ everything at once:
 
 It ends with the list to fix. It runs before `relix init` too, to check the
 tools; `--offline` skips signing in to the stores.
+
+## Simulators and emulators
+
+```sh
+relix run ios                          # the newest iOS installed, a plain iPhone
+relix run android --os 14              # Android 14 (API 34)
+relix run ios --model "iPad Air" --logs
+relix run --device Pixel_9_API_35
+```
+
+`relix run` builds a debug build (`--configuration Debug`, `--variant
+debug`), then picks the device: the one named, else a running one, else
+one matching `--os` and `--model`; it makes one when none fits, boots it,
+installs the app and starts it. Builds are incremental (in
+`.relix/build/run/`). Hooks run first, with `RELIX_RUN=1` set. `--logs`
+follows the app's output until Ctrl-C.
+
+**Devices** need no project:
+
+```sh
+relix devices                                   # list both platforms'
+relix devices os                                # OS versions installed to make devices with
+relix devices download android --os 16          # get another (a few GB)
+relix devices create ios --os 18 --model "iPhone 16 Pro"
+relix devices boot "iPhone 16 Pro (iOS 18.2)"   # by name or ID
+relix devices delete Pixel_9_API_35
+```
+
+OS versions: iOS `18.2`, or `18` for the newest 18; Android `15`, or its
+API level `35`. `relix devices models ios` lists the kinds of device.
+
+| Needs | iOS | Android |
+| --- | --- | --- |
+| Tools | [Xcode](https://apps.apple.com/app/xcode/id497799835), opened once | [Android Studio](https://developer.android.com/studio) › Settings › Android SDK › SDK Tools: *Emulator*, *Platform-Tools*, *Command-line Tools* |
+| An OS version | `relix devices download ios`, or Xcode › Settings › Components | `relix devices download android --os 15` |
+
+`relix doctor` says which of these is missing. In CI, devices run without
+a window (`--headless`).
 
 ## Settings
 

@@ -30,6 +30,7 @@ Start here, in the project:
   relix init        write .relix/config.toml: finds what it can, asks the rest
   relix vault init  encrypt the keys and passwords into .relix/vault
   relix doctor      check everything; each problem comes with a link to fix it
+  relix run ios     build and run it on a simulator (relix devices manages them)
 
 README.md explains every command; docs/guide.md sets up a new app in each store.`,
 		Flags: append([]cli.Flag{
