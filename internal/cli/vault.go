@@ -25,7 +25,7 @@ var stdin = bufio.NewReader(os.Stdin)
 // comes from when a command needs a secret.
 func passphraseFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.BoolFlag{Name: "key", Usage: "read the vault's passphrase from stdin's first line: `echo \"$PASS\" | relix ... --key` (`relix vault passwd --key` reads the new one from the second)"},
+		&cli.BoolFlag{Name: "key", Usage: "read the vault's passphrase from stdin's first line (vault passwd: the new one from the second)"},
 		&cli.StringFlag{Name: "key-file", Usage: "read the vault's passphrase from a file only its owner can read", Sources: cli.EnvVars("RELIX_KEY_FILE")},
 	}
 }

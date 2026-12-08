@@ -24,8 +24,14 @@ func Command() *cli.Command {
 		Description: `Relix takes an iOS and Android app from a commit to the stores' review:
 versions from git, the native builds signed with the stores' keys, uploads,
 TestFlight, Play tracks, store listings and screenshots, review submission,
-and read-only reports of where each store stands. One file per project,
-.relix/config.toml, holds everything it needs: run ` + "`relix init`" + ` first.`,
+and read-only reports of where each store stands.
+
+Start here, in the project:
+  relix init        write .relix/config.toml: finds what it can, asks the rest
+  relix vault init  encrypt the keys and passwords into .relix/vault
+  relix doctor      check everything; each problem comes with a link to fix it
+
+README.md explains every command; docs/guide.md sets up a new app in each store.`,
 		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "config", Usage: "the config file (default: .relix/config.toml here or above)", Sources: cli.EnvVars("RELIX_CONFIG")},
 			&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "show every line every tool prints"},
