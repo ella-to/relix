@@ -91,8 +91,9 @@ func ArchiveApp(l *out.Logger, o Options) (Archive, error) {
 		"-destination", "generic/platform=iOS",
 		"-archivePath", path,
 		"-derivedDataPath", filepath.Join(o.WorkDir, "DerivedData"),
+		// Build settings given here apply to every target: no
+		// PRODUCT_BUNDLE_IDENTIFIER, or extensions would get the app's.
 		"DEVELOPMENT_TEAM="+o.TeamID, "CODE_SIGN_STYLE=Automatic",
-		"PRODUCT_BUNDLE_IDENTIFIER="+o.BundleID,
 		"MARKETING_VERSION="+o.StoreVersion, "CURRENT_PROJECT_VERSION="+strconv.Itoa(o.Build),
 	)
 	args = append(args, o.Auth.args()...)
@@ -108,6 +109,10 @@ func ArchiveApp(l *out.Logger, o Options) (Archive, error) {
 	}
 	a := Archive{Path: path, BundleID: read("CFBundleIdentifier"), Version: read("CFBundleShortVersionString"), Build: read("CFBundleVersion"), Sign: read("SigningIdentity")}
 	l.OK("%s: %s %s (%s), signed by %s, %s", filepath.Base(path), a.BundleID, a.Version, a.Build, a.Sign, out.MB(dirSize(path)))
+	if a.BundleID != o.BundleID {
+		return a, out.Fix(fmt.Errorf("the archive is %s, but ios.bundle_id is %s", a.BundleID, o.BundleID), "",
+			"set the app target's bundle ID in Xcode (Signing & Capabilities), or fix ios.bundle_id")
+	}
 	if a.Version != o.StoreVersion || a.Build != strconv.Itoa(o.Build) {
 		l.Hint("the app's Info.plist must use $(MARKETING_VERSION) for CFBundleShortVersionString and")
 		l.Hint("$(CURRENT_PROJECT_VERSION) for CFBundleVersion (Xcode's default), or set ios.version_file")
