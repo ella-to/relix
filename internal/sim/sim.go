@@ -38,6 +38,9 @@ type Device struct {
 
 func (d Device) String() string {
 	if d.Platform == IOS {
+		if strings.Contains(d.Name, "iOS "+d.OS) {
+			return fmt.Sprintf("%s (%s)", d.Name, d.ID)
+		}
 		return fmt.Sprintf("%s (iOS %s, %s)", d.Name, d.OS, d.ID)
 	}
 	return fmt.Sprintf("%s (Android %s, API %d)", d.Name, d.OS, d.API)

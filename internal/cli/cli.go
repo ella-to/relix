@@ -42,6 +42,7 @@ README.md explains every command; docs/guide.md sets up a new app in each store.
 			doctorCommand(),
 			vaultCommand(),
 			devicesCommand(),
+			runCommand(),
 			versionCommand(),
 			iosCommand(),
 			androidCommand(),

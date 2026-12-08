@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"ella.to/relix/internal/out"
 )
@@ -206,4 +207,46 @@ func firstLine(s string) string {
 func exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+// Assemble builds an APK of the variant (debug, freeDebug, ...) for an
+// emulator, with Gradle's daemon kept for the next run, and returns it.
+func Assemble(l *out.Logger, o Options, variant string) (string, error) {
+	gradlew := filepath.Join(o.Project, "gradlew")
+	if !exists(gradlew) {
+		return "", fmt.Errorf("no gradlew in %s: android.project must be the Gradle project", o.Project)
+	}
+	env := []string{"JAVA_HOME=" + o.Java, "ANDROID_HOME=" + o.SDK}
+	if o.VersionCode > 0 {
+		env = append(env,
+			"ORG_GRADLE_PROJECT_relix.versionName="+o.VersionName,
+			"ORG_GRADLE_PROJECT_relix.versionCode="+strconv.Itoa(o.VersionCode))
+	}
+	task := ":" + o.Module + ":assemble" + strings.ToUpper(variant[:1]) + variant[1:]
+	show := out.Matcher("BUILD SUCCESSFUL", "BUILD FAILED", "FAILURE", "What went wrong", "error:", "e: ")
+	if err := l.Run("gradle", o.Project, env, show, "./gradlew", "--console=plain", task); err != nil {
+		return "", err
+	}
+	// The variant's APK is under its flavor and build type: freeDebug's
+	// in apk/free/debug. Gradle leaves it as it was when up to date.
+	apks := filepath.Join(o.Project, o.Module, "build", "outputs", "apk")
+	var newest string
+	var at time.Time
+	filepath.WalkDir(apks, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".apk") {
+			return nil
+		}
+		rel, _ := filepath.Rel(apks, filepath.Dir(p))
+		if !strings.EqualFold(strings.ReplaceAll(rel, string(filepath.Separator), ""), variant) {
+			return nil
+		}
+		if fi, err := d.Info(); err == nil && fi.ModTime().After(at) {
+			newest, at = p, fi.ModTime()
+		}
+		return nil
+	})
+	if newest == "" {
+		return "", fmt.Errorf("%s made no .apk in %s", task, filepath.Join(o.Module, "build", "outputs", "apk"))
+	}
+	return newest, nil
 }

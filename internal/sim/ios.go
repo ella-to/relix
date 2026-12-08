@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 
 	"ella.to/relix/internal/out"
 )
@@ -260,12 +261,24 @@ func LaunchIOS(l *out.Logger, d Device, bundleID string, console bool) error {
 		l.Info("the app's output follows; Ctrl-C stops following (the app keeps running)")
 		c := exec.Command("xcrun", args...)
 		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
-		return c.Run()
+		return followed(c.Run())
 	}
 	if o, err := l.Output("", nil, "xcrun", args...); err != nil {
 		return fmt.Errorf("xcrun simctl launch: %s", strings.TrimSpace(o))
 	}
 	return nil
+}
+
+// followed is the end of following an app's output: stopped by Ctrl-C
+// (or another signal) is how it is meant to end.
+func followed(err error) error {
+	var e *exec.ExitError
+	if errors.As(err, &e) {
+		if ws, ok := e.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return nil
+		}
+	}
+	return err
 }
 
 func firstLine(s string) string {

@@ -182,3 +182,52 @@ func dirSize(dir string) int64 {
 	})
 	return n
 }
+
+// SimOptions say what to build for a simulator.
+type SimOptions struct {
+	Root                       string
+	Project, Workspace, Scheme string
+	Configuration              string // Debug
+	BundleID                   string // the app among the products
+	Device                     string // the simulator's UDID
+	DerivedData                string // kept between runs: builds are incremental
+	Env                        []string
+}
+
+// BuildForSimulator builds the app for the simulator and returns its .app.
+func BuildForSimulator(l *out.Logger, o SimOptions) (string, error) {
+	args := []string{"build"}
+	if o.Workspace != "" {
+		args = append(args, "-workspace", o.Workspace)
+	} else {
+		args = append(args, "-project", o.Project)
+	}
+	args = append(args,
+		"-scheme", o.Scheme, "-configuration", o.Configuration,
+		"-destination", "id="+o.Device,
+		"-derivedDataPath", o.DerivedData,
+	)
+	show := out.Matcher("error:", "** BUILD")
+	if err := l.Run("build-simulator", o.Root, o.Env, show, "xcodebuild", args...); err != nil {
+		return "", err
+	}
+	products := filepath.Join(o.DerivedData, "Build", "Products", o.Configuration+"-iphonesimulator")
+	apps, _ := filepath.Glob(filepath.Join(products, "*.app"))
+	for _, app := range apps {
+		id, _ := l.Output("", nil, "plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-", filepath.Join(app, "Info.plist"))
+		if strings.TrimSpace(id) == o.BundleID {
+			return app, nil
+		}
+	}
+	if len(apps) == 1 {
+		return apps[0], nil
+	}
+	return "", out.Fix(fmt.Errorf("no app with bundle ID %s among the %d in %s", o.BundleID, len(apps), products), "",
+		"check ios.bundle_id against the target's bundle ID for the "+o.Configuration+" configuration")
+}
+
+// BundleIDOf is an .app's bundle ID.
+func BundleIDOf(l *out.Logger, app string) string {
+	id, _ := l.Output("", nil, "plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-", filepath.Join(app, "Info.plist"))
+	return strings.TrimSpace(id)
+}

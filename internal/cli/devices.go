@@ -18,7 +18,7 @@ import (
 
 func devicesCommand() *cli.Command {
 	osFlag := &cli.StringFlag{Name: "os", Usage: "the OS version: iOS 18.2 (or 18), Android 15 (or its API level, 35); default: the newest installed"}
-	modelFlag := &cli.StringFlag{Name: "model", Usage: "the device: \"iPhone 17 Pro\", pixel_9 (`relix devices models` lists them); default: the newest plain iPhone or Pixel"}
+	modelFlag := &cli.StringFlag{Name: "model", Usage: "the device: \"iPhone 17 Pro\", pixel_9 (relix devices models lists them); default: the newest plain iPhone or Pixel"}
 	tagFlag := &cli.StringFlag{Name: "tag", Usage: "Android: the system image's kind: google_apis_playstore (default), google_apis, default"}
 	return &cli.Command{
 		Name:      "devices",
@@ -126,6 +126,8 @@ func everything() ([]sim.Device, map[string]inventory) {
 	}
 	return all, invs
 }
+
+var platformName = map[string]string{sim.IOS: "iOS", sim.Android: "Android"}
 
 var platformTitle = map[string]string{sim.IOS: "iOS simulators", sim.Android: "Android emulators"}
 
@@ -338,7 +340,11 @@ func (r *run) createDevice(p string, inv inventory, osVersion, model, tag, name 
 	if err != nil {
 		return sim.Device{}, err
 	}
-	r.l.Begin("making a device: %s, %s", or(map[string]string{sim.IOS: "iOS ", sim.Android: "Android "}[p]+osVersion, "the newest OS"), or(model, "the default model"))
+	osName := "the newest OS"
+	if osVersion != "" {
+		osName = platformName[p] + " " + osVersion
+	}
+	r.l.Begin("making a device: %s, %s", osName, or(model, "the default model"))
 	var d sim.Device
 	if p == sim.IOS {
 		d, err = sim.CreateIOS(r.l, inv.runtimes, v, model, name)

@@ -203,6 +203,9 @@ func (l *Logger) Title(format string, a ...any) {
 	l.emit(false, seg{bold, "━━━ " + t + " " + bar})
 }
 
+// Steps changes how many steps the run has, before the first.
+func (l *Logger) Steps(n int) { l.steps = n }
+
 // Step opens the next numbered step.
 func (l *Logger) Step(format string, a ...any) {
 	l.step++

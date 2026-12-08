@@ -539,7 +539,7 @@ func LaunchAndroid(l *out.Logger, t AndroidTools, d Device, pkg string, logs boo
 	l.Info("the app's log follows; Ctrl-C stops following (the app keeps running)")
 	c := exec.Command(t.ADB, "-s", d.Serial, "logcat", "--pid="+pid)
 	c.Stdout, c.Stderr = os.Stdout, os.Stderr
-	return c.Run()
+	return followed(c.Run())
 }
 
 // command runs a short command, with stdin, and returns what it printed.
