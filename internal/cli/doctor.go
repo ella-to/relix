@@ -17,6 +17,7 @@ import (
 	"ella.to/relix/internal/gradle"
 	"ella.to/relix/internal/out"
 	"ella.to/relix/internal/play"
+	"ella.to/relix/internal/sim"
 	"ella.to/relix/internal/vault"
 	"ella.to/relix/internal/xcode"
 )
@@ -146,10 +147,12 @@ func (d *doctor) tools(ios, android bool) {
 	})
 	if ios {
 		d.check("Xcode", func() (string, error) { return xcode.Check(d.l) })
+		d.simulators(sim.IOS)
 	}
 	if !android {
 		return
 	}
+	defer d.simulators(sim.Android)
 	d.check("JDK "+strconv.Itoa(gradle.MinJava)+" or later", func() (string, error) {
 		java, from := gradle.JavaHome()
 		if java == "" {
@@ -173,6 +176,29 @@ func (d *doctor) tools(ios, android bool) {
 		}
 		return sdk, nil
 	})
+}
+
+// simulators: devices relix run can use. Only it needs them: a missing
+// tool or OS version is a warning, with how to install it.
+func (d *doctor) simulators(p string) {
+	what := platformTitle[p] + " (relix run)"
+	d.l.Begin("%s", what)
+	inv := take(p)
+	if inv.err == nil && len(inv.runtimes) == 0 {
+		_, inv.err = sim.PickRuntime(nil, p, "")
+	}
+	if inv.err != nil {
+		d.warn("%s: %v", what, inv.err)
+		d.l.Explain(inv.err)
+		return
+	}
+	running := 0
+	for _, dev := range inv.devices {
+		if dev.Running {
+			running++
+		}
+	}
+	d.l.OK("%s: %s; %d devices, %d running", platformTitle[p], inv.runtimes[0].Name, len(inv.devices), running)
 }
 
 // configFile: the config loads, isn't readable by others, and isn't
