@@ -117,6 +117,25 @@ const (
 	link   = "\033[4;36m"
 )
 
+// Styles for Paint.
+const (
+	StyleOK   = green
+	StyleFail = red
+	StyleWarn = yellow
+	StyleDim  = faint
+	StyleBold = bold
+	StyleLink = link
+)
+
+// Paint is s in style when f is a terminal that takes colors (NO_COLOR
+// unset), else s: for output that isn't a run's log, like a listing.
+func Paint(f *os.File, style, s string) string {
+	if !term.IsTerminal(int(f.Fd())) || os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
+		return s
+	}
+	return style + s + reset
+}
+
 // seg is a piece of a line, in a style.
 type seg struct{ style, text string }
 
