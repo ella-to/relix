@@ -71,7 +71,10 @@ before_android = {{q .Hooks.BeforeAndroid}}
 # ─── iOS: the App Store ──────────────────────────────────────────────────
 [ios]
 enabled = {{.IOS.Enabled}}
+# The bundle ID: Xcode > the target > Signing & Capabilities.
+#   ` + URLIdentifiers + `
 bundle_id = {{q .IOS.BundleID}}
+# Membership details > Team ID: ` + URLAppleAccount + `
 team_id = {{q .IOS.TeamID}}
 # The Xcode project (or workspace) and scheme to archive.
 project = {{q .IOS.Project}}
@@ -95,8 +98,10 @@ screenshots = {{q .IOS.Screenshots}}
 locale = {{q .IOS.Locale}}
 
 [ios.api]
-# App Store Connect API key: appstoreconnect.apple.com > Users and Access >
-# Integrations > App Store Connect API > Team Keys > +, access Admin.
+# The App Store Connect API key: Users and Access > Integrations > Team
+# Keys > +, access Admin. The Issuer ID is above the list; the .p8 downloads
+# only once. ` + "`relix vault init`" + ` then moves it into the vault.
+#   ` + URLASCKeys + `
 key_id = {{q .IOS.API.KeyID}}
 issuer_id = {{q .IOS.API.IssuerID}}
 key_file = {{q .IOS.API.KeyFile}}
@@ -104,11 +109,13 @@ key_file = {{q .IOS.API.KeyFile}}
 # ─── Android: Google Play ────────────────────────────────────────────────
 [android]
 enabled = {{.Android.Enabled}}
+# applicationId in app/build.gradle.
 package = {{q .Android.Package}}
 # The Gradle project (the folder with gradlew) and its app module.
 project = {{q .Android.Project}}
 module = {{q .Android.Module}}
 # internal, alpha (closed testing), beta (open testing) or production.
+#   ` + URLPlayTracks + `
 track = {{q .Android.Track}}
 # completed, draft, or inProgress (a staged rollout).
 release_status = {{q .Android.ReleaseStatus}}
@@ -130,13 +137,18 @@ contact_website = {{q .Android.ContactWebsite}}
 # The upload key (` + "`relix android keystore`" + ` makes one). Play re-signs the
 # app with its own key; this one can be reset through Play support if
 # lost, which takes days.
+#   ` + URLUploadKey + `
 keystore = {{q .Android.Signing.Keystore}}
 alias = {{q .Android.Signing.Alias}}
 password = {{q .Android.Signing.Password}}
 key_password = {{q .Android.Signing.KeyPassword}}
 
 [android.play]
-# A Google Cloud service account's JSON key, invited in the Play Console.
+# A Google Cloud service account's JSON key, invited in the Play Console:
+#   1. enable the API: ` + URLPublisherAPI + `
+#   2. Service accounts > Create > Keys > Add key > JSON:
+#      ` + URLServiceAccts + `
+#   3. invite its email, with release permissions: ` + URLPlayUsers + `
 service_account = {{q .Android.Play.ServiceAccount}}
 
 [vault]

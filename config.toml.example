@@ -31,7 +31,10 @@ before_android = "make android BUILD=$RELIX_BUILD"
 # ─── iOS: the App Store ──────────────────────────────────────────────────
 [ios]
 enabled = true
+# The bundle ID: Xcode > the target > Signing & Capabilities.
+#   https://developer.apple.com/account/resources/identifiers/list
 bundle_id = "com.example.myapp"
+# Membership details > Team ID: https://developer.apple.com/account
 team_id = "ABCDE12345"
 # The Xcode project (or workspace) and scheme to archive.
 project = "ios/MyApp.xcodeproj"
@@ -55,8 +58,10 @@ screenshots = "store/ios"
 locale = ""
 
 [ios.api]
-# App Store Connect API key: appstoreconnect.apple.com > Users and Access >
-# Integrations > App Store Connect API > Team Keys > +, access Admin.
+# The App Store Connect API key: Users and Access > Integrations > Team
+# Keys > +, access Admin. The Issuer ID is above the list; the .p8 downloads
+# only once. `relix vault init` then moves it into the vault.
+#   https://appstoreconnect.apple.com/access/integrations/api
 key_id = "ABC123DEF4"
 issuer_id = "01234567-89ab-cdef-0123-456789abcdef"
 key_file = ".relix/AuthKey_ABC123DEF4.p8"
@@ -64,11 +69,13 @@ key_file = ".relix/AuthKey_ABC123DEF4.p8"
 # ─── Android: Google Play ────────────────────────────────────────────────
 [android]
 enabled = true
+# applicationId in app/build.gradle.
 package = "com.example.myapp"
 # The Gradle project (the folder with gradlew) and its app module.
 project = "android"
 module = "app"
 # internal, alpha (closed testing), beta (open testing) or production.
+#   https://support.google.com/googleplay/android-developer/answer/9845334
 track = "internal"
 # completed, draft, or inProgress (a staged rollout).
 release_status = "completed"
@@ -90,13 +97,18 @@ contact_website = "https://example.com"
 # The upload key (`relix android keystore` makes one). Play re-signs the
 # app with its own key; this one can be reset through Play support if
 # lost, which takes days.
+#   https://developer.android.com/studio/publish/app-signing#generate-key
 keystore = ".relix/upload.jks"
 alias = "upload"
 password = "made-by-relix-android-keystore"
 key_password = ""
 
 [android.play]
-# A Google Cloud service account's JSON key, invited in the Play Console.
+# A Google Cloud service account's JSON key, invited in the Play Console:
+#   1. enable the API: https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com
+#   2. Service accounts > Create > Keys > Add key > JSON:
+#      https://console.cloud.google.com/iam-admin/serviceaccounts
+#   3. invite its email, with release permissions: https://play.google.com/console/users-and-permissions
 service_account = ".relix/play-service-account.json"
 
 [vault]
