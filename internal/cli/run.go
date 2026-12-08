@@ -23,11 +23,12 @@ import (
 // run is one command's run: the project's config, its logger and,
 // once asked for, its version.
 type run struct {
-	cmd      *cli.Command
-	cfg      *config.Config
-	l        *out.Logger
-	v        version.Version
-	unlocked bool // the vault was opened (unlock)
+	cmd        *cli.Command
+	cfg        *config.Config
+	l          *out.Logger
+	v          version.Version
+	unlocked   bool // the vault was opened (unlock)
+	formatSaid bool // the vault's old format was already pointed out (doctor)
 }
 
 // start loads the config and opens a logger with steps numbered steps;

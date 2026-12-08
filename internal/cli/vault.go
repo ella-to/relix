@@ -158,7 +158,10 @@ func (r *run) unlock() error {
 	if r.cfg.Vault.Fingerprint == "" {
 		r.l.Warn("the vault isn't pinned: set vault.fingerprint to %s", v.Fingerprint())
 	}
-	r.l.OK("vault unlocked: %d secrets (signature ML-DSA-65 verified, ML-KEM-768)", len(v.Names()))
+	r.l.OK("vault unlocked: %d secrets (%s: %s)", len(v.Names()), v.Format(), v.Algorithms())
+	if v.Format() != vault.Current && !r.formatSaid {
+		r.l.Warn("the vault is %s (%s): `relix vault upgrade` moves it to %s (%s)", v.Format(), v.Algorithms(), vault.Current, vault.Algorithms(vault.Current))
+	}
 	return nil
 }
 
@@ -172,7 +175,7 @@ func vaultCommand() *cli.Command {
 	}()
 	return &cli.Command{
 		Name:  "vault",
-		Usage: "the project's secrets, encrypted (ML-KEM-768) and signed (ML-DSA-65) in .relix/vault",
+		Usage: "the project's secrets, encrypted (ML-KEM-1024) and signed (ML-DSA-87) in .relix/vault",
 		Description: `The vault holds the secrets every other command needs, so none of them
 has to lie in the clear in .relix/. Its passphrase comes from --key (stdin),
 --key-file, RELIX_PASSPHRASE, or a prompt. Secrets:` + slots,
@@ -200,6 +203,7 @@ has to lie in the clear in .relix/. Its passphrase comes from --key (stdin),
 			{Name: "rm", Usage: "remove a secret", ArgsUsage: "<name>", Action: vaultRm},
 			{Name: "list", Usage: "the secrets stored, their sizes and when each changed", Action: vaultList},
 			{Name: "verify", Usage: "check the vault's signature and fingerprint, without the passphrase", Action: vaultVerify},
+			{Name: "upgrade", Usage: "move a vault made by an older relix to the current format (" + vault.Current + "), and pin its new key", Action: vaultUpgrade},
 			{Name: "passwd", Usage: "change the passphrase (the new one from the prompt, --new-key-file, or stdin's second line with --key)",
 				Flags:  []cli.Flag{&cli.StringFlag{Name: "new-key-file", Usage: "read the new passphrase from a file"}},
 				Action: vaultPasswd},
@@ -218,7 +222,7 @@ func vaultInit(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("%s exists: use `relix vault set`, or `relix vault passwd`", c.Rel(c.VaultPath()))
 	}
 	plain := c.Plaintext()
-	fmt.Fprintf(os.Stderr, "Making %s (ML-KEM-768 + ML-DSA-65, the passphrase stretched with Argon2id).\n", c.Rel(c.VaultPath()))
+	fmt.Fprintf(os.Stderr, "Making %s (%s, the passphrase stretched with Argon2id).\n", c.Rel(c.VaultPath()), vault.Algorithms(vault.Current))
 	fmt.Fprintln(os.Stderr, "Choose a long passphrase (a few random words) and keep it in your password manager.")
 	pass, err := passphrase(cmd, "New vault passphrase", true)
 	if err != nil {
@@ -406,12 +410,61 @@ func vaultVerify(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	fp, err := vault.Verify(raw, c.Vault.Fingerprint)
-	fmt.Printf("vault        %s\nfingerprint  %s\npinned       %s\n", c.Rel(c.VaultPath()), fp, or(c.Vault.Fingerprint, "no (vault.fingerprint is empty)"))
+	format, err := vault.FormatOf(raw)
 	if err != nil {
 		return err
 	}
-	fmt.Println("signature    ML-DSA-65, valid\nencryption   ML-KEM-768 → HKDF-SHA256 → AES-256-GCM; keys under Argon2id")
+	fp, err := vault.Verify(raw, c.Vault.Fingerprint)
+	fmt.Printf("vault        %s\nformat       %s (%s)\nfingerprint  %s\npinned       %s\n", c.Rel(c.VaultPath()), format, vault.Algorithms(format), fp, or(c.Vault.Fingerprint, "no (vault.fingerprint is empty)"))
+	if err != nil {
+		return err
+	}
+	fmt.Println("signature    valid")
+	if format != vault.Current {
+		fmt.Printf("upgrade      relix vault upgrade: to %s (%s)\n", vault.Current, vault.Algorithms(vault.Current))
+	}
+	return nil
+}
+
+// vaultUpgrade moves the vault to the current format: a new key, so the
+// config pins the new fingerprint. The secrets and passphrase stay.
+func vaultUpgrade(ctx context.Context, cmd *cli.Command) error {
+	c, err := loadConfig(cmd)
+	if err != nil {
+		return err
+	}
+	v, err := openVault(cmd, c)
+	if err != nil {
+		return err
+	}
+	defer v.Close()
+	from, algs := v.Format(), v.Algorithms()
+	did, err := v.Upgrade()
+	if err != nil {
+		return err
+	}
+	if !did {
+		fmt.Fprintf(os.Stderr, "%s is already %s (%s).\n", c.Rel(c.VaultPath()), v.Format(), v.Algorithms())
+		return nil
+	}
+	raw, err := v.Seal()
+	if err != nil {
+		return err
+	}
+	if _, err := vault.Verify(raw, v.Fingerprint()); err != nil {
+		return fmt.Errorf("the upgraded vault doesn't verify, so nothing was changed: %w", err)
+	}
+	if err := saveVault(c, v); err != nil {
+		return err
+	}
+	if err := config.Edit(c.Path, func(e *config.Config) error {
+		e.Vault.Fingerprint = v.Fingerprint()
+		return nil
+	}); err != nil {
+		return fmt.Errorf("the vault is upgraded, but pinning it failed: set vault.fingerprint to %s (%w)", v.Fingerprint(), err)
+	}
+	fmt.Fprintf(os.Stderr, "Upgraded %s from %s (%s) to %s (%s),\nand pinned its new key in %s (%s).\nThe secrets and the passphrase are as they were. CI keeping a copy of the\nvault needs the new one.\n",
+		c.Rel(c.VaultPath()), from, algs, v.Format(), v.Algorithms(), c.Rel(c.Path), v.Fingerprint())
 	return nil
 }
 

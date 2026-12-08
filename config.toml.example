@@ -113,7 +113,7 @@ service_account = ".relix/play-service-account.json"
 
 [vault]
 # The fingerprint of the project's vault (`relix vault init`): the
-# secrets above, encrypted with ML-KEM-768 and signed with ML-DSA-65. A vault
+# secrets above, encrypted with ML-KEM-1024 and signed with ML-DSA-87. A vault
 # whose keys don't match is refused. Once there is a vault, the paths above
 # may name files that no longer exist, and the passwords stay empty.
 fingerprint = ""

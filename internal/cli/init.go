@@ -176,7 +176,7 @@ func runInit(ctx context.Context, cmd *cli.Command) error {
 	}
 	fmt.Fprintln(os.Stderr, `
 Next:
-  relix vault init         encrypts every secret above into .relix/vault (ML-KEM-768, ML-DSA-65)
+  relix vault init         encrypts every secret above into .relix/vault (ML-KEM-1024, ML-DSA-87)
   relix doctor             checks every setting and signs in to both stores
   relix android keystore   makes the upload key, if there is none yet
   relix ios release        build → upload → TestFlight (--screenshots --submit for review)

@@ -242,9 +242,13 @@ func (d *doctor) secrets() {
 		}
 		return
 	}
+	format := ""
 	ok := d.check("the vault's signature", func() (string, error) {
 		raw, err := os.ReadFile(c.VaultPath())
 		if err != nil {
+			return "", err
+		}
+		if format, err = vault.FormatOf(raw); err != nil {
 			return "", err
 		}
 		if _, err := vault.Verify(raw, c.Vault.Fingerprint); err != nil {
@@ -254,10 +258,14 @@ func (d *doctor) secrets() {
 		if c.Vault.Fingerprint == "" {
 			pinned = "not pinned"
 		}
-		return fmt.Sprintf("%s: ML-DSA-65 signature valid, %s", c.Rel(c.VaultPath()), pinned), nil
+		return fmt.Sprintf("%s: %s (%s), signature valid, %s", c.Rel(c.VaultPath()), format, vault.Algorithms(format), pinned), nil
 	})
 	if !ok {
 		return
+	}
+	if format != vault.Current {
+		d.formatSaid = true
+		d.warn("the vault is %s: `relix vault upgrade` moves it to %s (%s)", format, vault.Current, vault.Algorithms(vault.Current))
 	}
 	d.l.Begin("unlocking the vault")
 	if err := d.unlock(); err != nil {
