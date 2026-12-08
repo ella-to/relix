@@ -1,9 +1,10 @@
 package vault
 
 import (
-	"crypto/mldsa"
 	"encoding/json"
 	"errors"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,9 @@ func sealedVault(t *testing.T) (*Vault, []byte) {
 
 func TestRoundTrip(t *testing.T) {
 	v, raw := sealedVault(t)
+	if v.Format() != Current || !strings.Contains(string(raw), `"kem": "ML-KEM-1024"`) || !strings.Contains(string(raw), `"sig": "ML-DSA-87"`) {
+		t.Fatalf("a new vault is %s:\n%.300s", v.Format(), raw)
+	}
 	got, err := Open(raw, phrase, v.Fingerprint())
 	if err != nil {
 		t.Fatal(err)
@@ -43,6 +47,19 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// The secrets are padded: one secret more or less doesn't change the size.
+func TestPadded(t *testing.T) {
+	v, raw := sealedVault(t)
+	v.Set("android.signing.key_password", []byte("another"))
+	more, _ := v.Seal()
+	var a, b file2
+	json.Unmarshal(raw, &a)
+	json.Unmarshal(more, &b)
+	if len(a.Data) != len(b.Data) {
+		t.Fatalf("data sizes %d and %d", len(a.Data), len(b.Data))
+	}
+}
+
 func TestWrongPassphrase(t *testing.T) {
 	v, raw := sealedVault(t)
 	if _, err := Open(raw, []byte("wrong horse battery staple"), v.Fingerprint()); !errors.Is(err, ErrPassphrase) {
@@ -56,25 +73,27 @@ func TestWrongPassphrase(t *testing.T) {
 // Any change to any field fails the signature, before decryption.
 func TestTampering(t *testing.T) {
 	v, raw := sealedVault(t)
-	for _, field := range []string{"kem_public", "sig_public", "salt", "identity", "data", "signature"} {
-		var f file
+	for _, field := range []string{"public", "salt", "identity", "data", "signature", "kem"} {
+		var f file2
 		json.Unmarshal(raw, &f)
 		switch field {
-		case "kem_public":
-			f.KEMPublic[10] ^= 1
-		case "sig_public":
-			f.SigPublic[10] ^= 1
+		case "public":
+			f.Public[10] ^= 1
 		case "salt":
 			f.KDF.Salt[0] ^= 1
 		case "identity":
-			f.Identity.Sealed[0] ^= 1
+			f.Identity[0] ^= 1
 		case "data":
-			f.Data.Sealed[0] ^= 1
+			f.Data[0] ^= 1
 		case "signature":
 			f.Signature[0] ^= 1
+		case "kem":
+			f.KEM = "ML-KEM-768"
 		}
 		bad, _ := json.Marshal(f)
-		if _, err := Open(bad, phrase, ""); !errors.Is(err, ErrTampered) {
+		if _, err := Open(bad, phrase, ""); err == nil {
+			t.Errorf("%s changed: opened", field)
+		} else if field != "kem" && !errors.Is(err, ErrTampered) {
 			t.Errorf("%s changed: %v", field, err)
 		}
 	}
@@ -84,14 +103,14 @@ func TestTampering(t *testing.T) {
 		t.Fatalf("a swapped vault: %v", err)
 	}
 	// Data moved from one vault into another doesn't open, even validly
-	// re-signed by the vault's own key: ML-KEM's implicit rejection gives a
-	// wrong data key, and AES-GCM refuses.
-	var a, b file
+	// re-signed by the vault's own key: it was encrypted to the other key,
+	// and bound to it.
+	var a, b file2
 	json.Unmarshal(raw, &a)
 	json.Unmarshal(other, &b)
 	a.Data = b.Data
-	msg, _ := message(a)
-	a.Signature, _ = v.sk.Sign(nil, msg, &mldsa.Options{Context: sigCtx})
+	msg, _ := message2(a)
+	a.Signature = v.key.SignDetached(msg)
 	spliced, _ := json.Marshal(a)
 	if _, err := Verify(spliced, v.Fingerprint()); err != nil {
 		t.Fatalf("the re-signed vault should verify: %v", err)
@@ -116,6 +135,77 @@ func TestChangePassphrase(t *testing.T) {
 		t.Fatal("the old passphrase still opens it")
 	}
 	if got, err := Open(raw2, newPhrase, v.Fingerprint()); err != nil || len(got.Names()) != 2 {
+		t.Fatalf("%v", err)
+	}
+}
+
+// A vault made by relix before relix-vault-2 (testdata, written by that
+// code) opens, keeps its format when saved, and moves on with Upgrade:
+// same secrets and passphrase, a new key to pin.
+func TestVault1(t *testing.T) {
+	raw, err := os.ReadFile("testdata/relix-vault-1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinB, _ := os.ReadFile("testdata/relix-vault-1.fingerprint")
+	pin := string(pinB)
+
+	if f, _ := FormatOf(raw); f != "relix-vault-1" {
+		t.Fatalf("format %q", f)
+	}
+	if fp, err := Verify(raw, pin); err != nil || fp != pin {
+		t.Fatalf("verify: %v %s", err, fp)
+	}
+	if _, err := Open(raw, []byte("wrong horse battery staple"), pin); !errors.Is(err, ErrPassphrase) {
+		t.Fatalf("a wrong passphrase: %v", err)
+	}
+	v, err := Open(raw, phrase, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := v.Get("android.signing.password"); string(p) != "s3cret" || v.Format() != "relix-vault-1" || v.Fingerprint() != pin {
+		t.Fatalf("%q %s %s", p, v.Format(), v.Fingerprint())
+	}
+
+	// saved, it stays relix-vault-1 with the same pin
+	v.Set("android.play.service_account", []byte("{}"))
+	same, err := v.Seal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v2, err := Open(same, phrase, pin); err != nil || len(v2.Names()) != 3 || v2.Format() != "relix-vault-1" {
+		t.Fatalf("saved v1: %v", err)
+	}
+
+	// upgraded
+	if did, err := v.Upgrade(); !did || err != nil {
+		t.Fatalf("upgrade: %v %v", did, err)
+	}
+	if did, _ := v.Upgrade(); did {
+		t.Fatal("a second upgrade did something")
+	}
+	newPin := v.Fingerprint()
+	if newPin == pin {
+		t.Fatal("the upgraded vault has the old fingerprint")
+	}
+	up, err := v.Seal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(up, phrase, pin); !errors.Is(err, ErrNotPinned) {
+		t.Fatalf("the old pin: %v", err)
+	}
+	got, err := Open(up, phrase, newPin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := got.Get("android.signing.password"); string(p) != "s3cret" || len(got.Names()) != 3 || got.Format() != Current {
+		t.Fatalf("upgraded: %q %v %s", p, got.Names(), got.Format())
+	}
+}
+
+func TestUnknownFormat(t *testing.T) {
+	if _, err := Open([]byte(`{"format":"relix-vault-9"}`), phrase, ""); err == nil || !strings.Contains(err.Error(), "newer relix") {
 		t.Fatalf("%v", err)
 	}
 }

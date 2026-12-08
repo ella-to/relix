@@ -1,3 +1,7 @@
+ella.to/crypto v0.1.0 h1:esR1n+ae/fCSSTeFWEqAwoCzdcab+ov8IUZA5J9IExU=
+ella.to/crypto v0.1.0/go.mod h1:oN1AgvUnU3Bdiq64C2VeVy2wPCR40zYOYsZTHlwenao=
+ella.to/hash v0.0.3 h1:pqAAk1ouBjbwlUOw7Q6MLdRJBoSiyS9dpoKIDp/Hb1w=
+ella.to/hash v0.0.3/go.mod h1:XrnsKoT+lF4JV6im542LcWzMkRAfzRCinIAIKLk1Dv4=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
