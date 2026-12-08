@@ -76,6 +76,7 @@ what that taught about getting through review.
 | `relix vault init [--remove-plaintext]` | encrypt every secret the config names |
 | `relix vault set\|get\|rm <name>`, `list` | one secret |
 | `relix vault verify` | check the signature, no passphrase needed |
+| `relix vault upgrade` | move a vault from an older Relix to the current format |
 | `relix vault passwd` | a new passphrase |
 
 On every command: `--verbose` shows every line every tool prints; `--ci`
@@ -200,12 +201,19 @@ tool must read (a keystore for Gradle, a key for `xcodebuild`) is written
 to a temporary file only you can read, and removed after. Secrets are
 masked on screen and in the logs.
 
-**How it's protected:** each save encrypts the secrets with AES-256-GCM
-under a fresh key from **ML-KEM-768** (FIPS 203) and HKDF-SHA256;
-**ML-DSA-65** (FIPS 204) signs the whole file, and `vault.fingerprint` in
-the config pins its keys, so a changed or swapped vault is refused before
-anything is decrypted. The private keys are sealed under your passphrase,
-stretched with **Argon2id** (64 MiB, 3 passes).
+**How it's protected:** post-quantum, through
+[ella.to/crypto](https://pkg.go.dev/ella.to/crypto) and Go's standard
+library, at the strongest level each standard defines:
+
+| | |
+| --- | --- |
+| Encryption | each save pads the secrets to a power of two and encrypts them to a fresh **ML-KEM-1024** key (FIPS 203), with HKDF-SHA-512 and **AES-256-GCM** |
+| Signature | **ML-DSA-87** (FIPS 204) over the whole file; `vault.fingerprint` in the config pins the key, so a changed or swapped vault is refused before anything is decrypted |
+| The key | one random 256-bit root, sealed under your passphrase stretched with **Argon2id** (64 MiB, 3 passes) |
+
+A vault made by an older Relix (`relix-vault-1`: ML-KEM-768, ML-DSA-65)
+still opens; `relix vault upgrade` moves it to the current format and pins
+its new key. `relix doctor` says when one needs it.
 
 **The passphrase** is the one thing to keep: put it in your password
 manager. Without it the vault is useless, and Relix can't recover it. It is
