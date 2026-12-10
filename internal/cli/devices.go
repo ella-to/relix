@@ -22,7 +22,7 @@ func devicesCommand() *cli.Command {
 	tagFlag := &cli.StringFlag{Name: "tag", Usage: "Android: the system image's kind: google_apis_playstore (default), google_apis, default"}
 	return &cli.Command{
 		Name:      "devices",
-		Usage:     "iOS simulators and Android emulators: list, create for an OS version, boot, shut down, delete",
+		Usage:     "iOS simulators and Android emulators: list, create for an OS version, boot, shut down, delete, free disk space",
 		ArgsUsage: "[ios|android]",
 		Description: `Needs no project. Without a command, lists the devices.
 
@@ -32,10 +32,12 @@ func devicesCommand() *cli.Command {
   relix devices create ios --os 18 --model "iPhone 16 Pro"
   relix devices boot "iPhone 16 Pro (iOS 18.2)"
   relix devices delete Pixel_9_API_35
+  relix devices space                           what each takes on disk, and when it was last used
+  relix devices prune --images                  delete the unused ones, and OS versions no device uses
 
 relix run makes and boots a device by itself when it needs one.`,
 		Action: devicesList,
-		Commands: []*cli.Command{
+		Commands: append([]*cli.Command{
 			{Name: "list", Aliases: []string{"ls"}, Usage: "the devices, running ones marked ●", ArgsUsage: "[ios|android]", Action: devicesList},
 			{Name: "os", Aliases: []string{"runtimes"}, Usage: "the OS versions installed to make devices with, and how to get more", ArgsUsage: "[ios|android]", Action: devicesOS},
 			{Name: "models", Usage: "the kinds of device to make (iPhones, iPads; Pixel and other profiles)", ArgsUsage: "ios|android", Flags: []cli.Flag{osFlag}, Action: devicesModels},
@@ -56,7 +58,7 @@ relix run makes and boots a device by itself when it needs one.`,
 				Flags:  []cli.Flag{&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "don't ask"}},
 				Action: devicesDelete,
 			},
-		},
+		}, spaceCommands()...),
 	}
 }
 
