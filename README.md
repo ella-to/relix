@@ -13,8 +13,8 @@ relix init          # writes .relix/config.toml: finds what it can, asks the res
 relix vault init    # encrypts every key and password into .relix/vault
 relix doctor        # checks everything; each problem comes with a link to fix it
 relix run ios       # builds and runs it on a simulator, made and booted if needed
-relix ios release --screenshots --submit
-relix android release --track production --listing
+relix release ios --listing --submit
+relix release android --track production --listing
 ```
 
 **New to the stores?** [docs/guide.md](docs/guide.md) sets up an app from
@@ -39,48 +39,53 @@ what that taught about getting through review.
 
 ## Commands
 
-| Command | What it does |
+Every command is a verb, then the platform it acts on: `relix release ios`,
+`relix run android`. `relix <verb> --help` lists its platforms, and
+`relix <verb> <platform> --help` that platform's flags.
+
+| Begin | |
 | --- | --- |
 | `relix init` | writes `.relix/config.toml` |
-| `relix doctor [--offline]` | checks tools, config, secrets and both stores; changes nothing |
-| `relix version [--write]` | the version this commit releases as |
-| **Simulators** ([more](#simulators-and-emulators)) | |
-| `relix run [ios\|android]` | build, then run on a simulator or emulator |
-| `  --os V --model M` | on this OS version and kind of device (made if missing) |
-| `  --device NAME` | on this device |
+| `relix doctor [ios\|android] [--offline]` | checks tools, config, secrets and the stores; changes nothing |
+
+| Develop | |
+| --- | --- |
+| `relix run [ios\|android]` | build, then run on a simulator or emulator ([more](#simulators-and-emulators)) |
+| `  --os V --model M`, `--device NAME` | on this OS version and kind of device (made if missing), or this device |
 | `  --logs` | ...and follow the app's output |
+| `  ios --configuration C`, `android --variant V` | another build than Debug / debug |
 | `relix devices [ios\|android]` | the devices, running ones marked ● |
 | `relix devices create ios\|android --os V [--model M]` | make one |
-| `relix devices boot\|shutdown NAME` | start (and wait until ready), stop |
-| `relix devices delete NAME... [-y]` | delete, with apps and data |
+| `relix devices boot\|shutdown\|delete NAME` | start (and wait until ready), stop, delete |
 | `relix devices os`, `models`, `download` | OS versions installed, device kinds, get another OS |
-| `relix devices space` | what each device and OS version takes on disk, and when it was last used |
-| `relix devices prune [--unused 30d] [--images] [--dry-run]` | free disk space: delete unused devices (and OS versions), asking first |
-| `relix devices gc [--older 1d] [--images] [--dry-run]` | remove every device never used or unused for a day, then list them and the space freed |
-| **iOS** | |
-| `relix ios release` | build → sign → upload → wait for processing → TestFlight groups |
-| `  --screenshots` | ...and upload the screenshots |
-| `  --submit [-y]` | ...and send the version to App Review |
-| `  --no-wait` | stop after the upload |
-| `relix ios build` | archive and sign only |
-| `relix ios status` | versions, reviews and how long they've waited, builds (Markdown) |
-| `relix ios screenshots [--dry-run]` | the screenshots alone |
-| `relix ios submit [--build N] [--dry-run] [-y]` | a processed build to App Review |
-| **Android** | |
-| `relix android release` | build → sign → upload → track → send for review |
-| `  --track T --status S --notes N` | override the config for this release |
-| `  --rollout 0.2` | a staged rollout to 20% of users |
-| `  --listing` | send the store listing in the same edit |
-| `relix android build` | build and sign the bundle only |
-| `relix android keystore` | make the upload key |
-| `relix android listing [--dry-run]` | the store listing alone |
-| `relix android report [--days 28] [--format md\|json]` | releases, reviews, vitals, crashes, ANRs |
-| **Secrets** | |
+| `relix devices space`, `prune`, `gc` | disk space: see it, free it ([more](#simulators-and-emulators)) |
+
+| Release | iOS | Android |
+| --- | --- | --- |
+| `relix build <platform>` | archive and sign | build and sign the App Bundle |
+| `relix release <platform>` | build → upload → processing → TestFlight | build → upload → track → review |
+| `  --listing` | ...and the screenshots | ...and the store listing, in the same edit |
+| | `--submit [-y]`: ...and App Review; `--no-wait`: stop after the upload | `--track`, `--status`, `--notes`: override the config; `--rollout 0.2`: a staged rollout to 20% |
+| `relix submit <platform>` | a processed build to App Review (`--build N`, `--dry-run`, `-y`) | (Play reviews what `release` sends) |
+| `relix listing <platform> [--dry-run]` | the screenshots alone | the store listing alone |
+| `relix keystore <platform>` | (signing goes through the API key) | make the upload key |
+
+| Inspect | |
+| --- | --- |
+| `relix status ios` | versions, reviews and how long they've waited, builds (Markdown) |
+| `relix status android [--days 28] [--format md\|json]` | releases, reviews, vitals, crashes, ANRs |
+| `relix version [--write]` | the version this commit releases as |
+
+| Secrets | |
+| --- | --- |
 | `relix vault init [--remove-plaintext]` | encrypt every secret the config names |
 | `relix vault set\|get\|rm <name>`, `list` | one secret |
 | `relix vault verify` | check the signature, no passphrase needed |
 | `relix vault upgrade` | move a vault from an older Relix to the current format |
 | `relix vault passwd` | a new passphrase |
+
+The commands before this layout (`relix ios release`, `relix android
+keystore`...) still work for now, and say their new spelling.
 
 On every command: `--verbose` shows every line every tool prints; `--ci`
 logs for CI ([below](#ci)); `--config` picks another config file;
@@ -205,7 +210,7 @@ full one. Paths are relative to the project; `~/` is your home.
 | `ios.testflight_groups` | [the app](https://appstoreconnect.apple.com/apps) › TestFlight |
 | `android.package` | `applicationId` in `app/build.gradle` |
 | `android.project`, `module` | the folder with `gradlew`; the app module |
-| `android.signing.*` | `relix android keystore` makes the key · [about upload keys](https://developer.android.com/studio/publish/app-signing#generate-key) |
+| `android.signing.*` | `relix keystore android` makes the key · [about upload keys](https://developer.android.com/studio/publish/app-signing#generate-key) |
 | `android.play.service_account` | [Service accounts](https://console.cloud.google.com/iam-admin/serviceaccounts) › Keys › JSON, invited in [Users and permissions](https://play.google.com/console/users-and-permissions) ([guide](docs/guide.md#6-the-service-account)) |
 | `android.track` | `internal`, `alpha`, `beta`, `production` · [tracks](https://support.google.com/googleplay/android-developer/answer/9845334) |
 | `android.release_status` | `completed`, `draft`, `inProgress` (with `--rollout`), `halted` |
@@ -263,8 +268,8 @@ read from, in order:
 | nothing | a prompt, without echo |
 
 ```sh
-security find-generic-password -w -s relix-myapp | relix ios release --key   # macOS Keychain
-op read "op://Private/relix myapp/password" | relix android release --key   # 1Password
+security find-generic-password -w -s relix-myapp | relix release ios --key   # macOS Keychain
+op read "op://Private/relix myapp/password" | relix release android --key   # 1Password
 ```
 
 With `--key`, stdin is spent: answer questions with flags (`-y`).
@@ -336,7 +341,7 @@ Give it the secrets one of two ways, with the config committed without any:
 
 ```yaml
 # GitHub Actions
-- run: relix android release --track internal
+- run: relix release android --track internal
   env:
     RELIX_PASSPHRASE: ${{ secrets.RELIX_PASSPHRASE }}
 ```

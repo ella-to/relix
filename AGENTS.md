@@ -10,7 +10,7 @@ the user's guide; docs/store-review.md is the review checklist.
 | Path | What |
 | --- | --- |
 | `main.go` | runs `cli.Command()` |
-| `internal/cli/` | the commands: `cli.go` (root, `version`), `init.go`, `doctor.go`, `ios.go`, `android.go`, `devices.go` (`relix devices`), `runapp.go` (`relix run`); `run.go` is the shared plumbing (config, logger, store sign-in, hooks, version files) |
+| `internal/cli/` | the commands: `commands.go` (the tree: `relix <verb> <platform>`, and the old `relix <platform> <verb>` hidden), `cli.go` (root, `version`), `init.go`, `doctor.go`, `ios.go` and `android.go` (each platform's actions), `devices.go` and `space.go` (`relix devices`), `runapp.go` (`relix run`); `run.go` is the shared plumbing (config, logger, store sign-in, hooks, version files) |
 | `internal/config/` | `Config` (TOML), `Load` (found walking up from the working folder), `Default`, environment overrides for CI, `Write` (a commented template), the settings tables with their checks (`check.go`), each setting's help and link (`help.go`) |
 | `internal/version/` | the version from git: date-commit, the store's numbers, the commit count as the build |
 | `internal/out/` | the logger: steps, checks (`Begin` then `OK`/`Fail`/`Warn`), API calls, `Run` for commands (own log file, heartbeat, tail on failure), errors with advice (`Fix`), color on a terminal, `--ci`, secret masking |
@@ -53,6 +53,11 @@ the user's guide; docs/store-review.md is the review checklist.
   it has one), its help and link in `help.go`, the README's Settings
   table, and regenerate
   `config.toml.example` (`go test ./internal/config -run TestExample -update`).
+- **Commands are a verb, then the platform**: `relix release ios`. A
+  verb's platforms are its subcommands, each with its own flags; a verb
+  one store lacks explains itself for the other (`only`). Group it in the
+  help with a `cat*` category. Name a flag the same on both platforms when
+  it means the same (`--listing`).
 - Commits: small, one change each; no Co-Authored-By or "generated with"
   lines.
 
@@ -62,5 +67,5 @@ the user's guide; docs/store-review.md is the review checklist.
 fixtures, and lists this computer's devices read-only. Store calls aren't mocked: what can be checked offline
 is (config round trips, versions, image formats, listing limits, keystore
 generation with a real `keytool`). Against a real project, run read-only
-first (`relix doctor`, `relix ios status`, `--dry-run`), in a throwaway
+first (`relix doctor`, `relix status ios`, `--dry-run`), in a throwaway
 clone if the command writes files.

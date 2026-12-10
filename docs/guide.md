@@ -1,7 +1,7 @@
 # Starting an app: iOS, Android, macOS
 
 From nothing to a first build in each store's testing track. Do it once per
-app; after that, `relix ios release` and `relix android release` do every
+app; after that, `relix release ios` and `relix release android` do every
 release.
 
 | | Costs | Takes |
@@ -59,7 +59,7 @@ relix init          # finds the project, scheme, team; asks for the key
 relix vault init --remove-plaintext
 relix doctor
 relix run ios       # try it on a simulator first
-relix ios release   # build, sign, upload, TestFlight
+relix release ios   # build, sign, upload, TestFlight
 ```
 
 ### 6. Only in App Store Connect
@@ -102,7 +102,7 @@ project once, for the SDK and a JDK.
 
 ```sh
 relix init
-relix android keystore    # makes .relix/upload.jks and its password
+relix keystore android    # makes .relix/upload.jks and its password
 ```
 
 Play re-signs your app with its own key; this one only proves uploads are
@@ -119,7 +119,7 @@ yours. Lost, it can be reset through Play support, which takes days:
 Google requires it:
 
 ```sh
-relix android build
+relix build android
 ```
 
 Then **Testing › Internal testing › Create new release**, upload the
@@ -132,7 +132,7 @@ So Relix can upload without you:
 1. [Enable the Google Play Android Developer API](https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com)
    in a Google Cloud project (and the
    [Reporting API](https://console.cloud.google.com/apis/library/playdeveloperreporting.googleapis.com),
-   for `relix android report`).
+   for `relix status android`).
 2. [Service accounts](https://console.cloud.google.com/iam-admin/serviceaccounts)
    › **Create** (no roles) › **Keys › Add key › JSON** › save it as
    `.relix/play-service-account.json`.
@@ -149,7 +149,7 @@ Access can take up to a day to start working.
 relix vault init --remove-plaintext
 relix doctor
 relix run android                       # try it on an emulator first
-relix android release --track internal
+relix release android --track internal
 ```
 
 ### 8. Only in the Play Console

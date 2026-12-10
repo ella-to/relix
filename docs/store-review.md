@@ -79,15 +79,15 @@ store page before the app is live there: until then it answers 404.
 
 ## A review that waits
 
-Most App Store reviews take a day or two. If `relix ios status` shows a
+Most App Store reviews take a day or two. If `relix status ios` shows a
 submission waiting more than a week:
 
 1. Look for a question: App Store Connect → the app → App Review messages,
    and the Account Holder's email. Check Business → Agreements: an
    agreement waiting to be accepted holds things up.
 2. If the build in review is old, or wouldn't pass anyway, take it out:
-   the version → **Remove from Review**, attach a new build (`relix ios
-   submit` does it, renaming the version to the build's number if they
+   the version → **Remove from Review**, attach a new build (`relix submit
+   ios` does it, renaming the version to the build's number if they
    differ), and submit again. After a long wait there's no place in the
    queue to lose.
 3. Ask for an expedited review (https://developer.apple.com/contact/app-store/
@@ -98,7 +98,7 @@ submission waiting more than a week:
 ## Google Play: suspended
 
 "Violation of Enforcement Process policy: repeated app rejections" suspends
-the app (and warns the account). `relix doctor` and `relix android report`
+the app (and warns the account). `relix doctor` and `relix status android`
 say so (`403: The app is suspended`); nothing can be uploaded until an
 appeal succeeds.
 
@@ -127,15 +127,15 @@ appeal succeeds.
   > release against the Developer Program Policies first.
 
 - Answers take up to 7 days, sometimes more. Don't upload in the meantime.
-- Once reinstated: `relix android release --track production --listing`.
+- Once reinstated: `relix release android --track production --listing`.
 
 ## Every release
 
 ```sh
 git commit ...                     # the build number is the commit count
 relix doctor                       # settings, keys, both stores, the assets
-relix ios release --screenshots --submit
-relix android release --track production --listing
-relix ios status                   # a day or two later
-relix android report               # crashes and ANRs in the first days
+relix release ios --listing --submit
+relix release android --track production --listing
+relix status ios                   # a day or two later
+relix status android               # crashes and ANRs in the first days
 ```
