@@ -55,7 +55,8 @@ what that taught about getting through review.
 | `relix devices delete NAME... [-y]` | delete, with apps and data |
 | `relix devices os`, `models`, `download` | OS versions installed, device kinds, get another OS |
 | `relix devices space` | what each device and OS version takes on disk, and when it was last used |
-| `relix devices prune [--unused 30d] [--images] [--dry-run]` | free disk space: delete unused devices (and OS versions) |
+| `relix devices prune [--unused 30d] [--images] [--dry-run]` | free disk space: delete unused devices (and OS versions), asking first |
+| `relix devices gc [--older 1d] [--images] [--dry-run]` | remove every device never used or unused for a day, then list them and the space freed |
 | **iOS** | |
 | `relix ios release` | build → sign → upload → wait for processing → TestFlight groups |
 | `  --screenshots` | ...and upload the screenshots |
@@ -175,6 +176,19 @@ biggest win. It shows what goes and the space it frees, and asks first
 (`--dry-run` only shows). Running devices, and OS versions a kept device
 uses, are never touched. `relix devices shutdown NAME` stops one that's
 running; `relix devices delete NAME` removes one by hand.
+
+`relix devices gc` is the quick sweep: it removes, without asking, every
+device never used (an emulator never booted, a simulator Xcode made and
+nobody opened) or unused for a day (`--older 1w` for longer), then lists
+what it removed and the space it freed:
+
+```
+━━━ Freed 6.2 GB: 7 removed ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  iOS      iPad (A16)    iOS 26.5                18 MB  never used
+  Android  vult_pixel    Android 15 (API 35)    4.4 GB  2 days ago
+```
+
+`relix devices gc --dry-run` shows the list first.
 
 ## Settings
 
