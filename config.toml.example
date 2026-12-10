@@ -94,7 +94,7 @@ contact_email = "support@example.com"
 contact_website = "https://example.com"
 
 [android.signing]
-# The upload key (`relix android keystore` makes one). Play re-signs the
+# The upload key (`relix keystore android` makes one). Play re-signs the
 # app with its own key; this one can be reset through Play support if
 # lost, which takes days.
 #   https://developer.android.com/studio/publish/app-signing#generate-key

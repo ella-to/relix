@@ -24,7 +24,8 @@ import (
 
 func doctorCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "doctor",
+		Name:      "doctor",
+		ArgsUsage: "[ios|android]",
 		Usage: "check the tools, the config, the secrets and both stores; changes nothing",
 		Description: `Every check is shown as it runs, and every problem with what to do and
 the page to do it on. Works before ` + "`relix init`" + ` too: it then checks the tools.`,
@@ -40,6 +41,8 @@ type doctor struct {
 	*run
 	problems []string
 	warnings int
+	// the platforms checked: those the config enables, or the one asked
+	ios, android bool
 }
 
 // check runs one check, shown before it runs and replaced by its result.
@@ -83,17 +86,23 @@ func (d *doctor) settings(rows []out.Setting) bool {
 }
 
 func runDoctor(ctx context.Context, cmd *cli.Command) (err error) {
+	only, err := platformsOf(cmd.Args().Slice())
+	if err != nil {
+		return err
+	}
+	want := func(p string) bool { return len(only) == 2 || only[0] == p }
 	cfg, cfgErr := config.Load(cmd.String("config"))
-	ios, android, logs := true, true, ""
+	ios, android, logs := want(sim.IOS), want(sim.Android), ""
 	steps := 2
 	if cfgErr == nil {
-		ios, android, logs = cfg.IOS.Enabled, cfg.Android.Enabled, cfg.LogDir()
+		ios, android, logs = cfg.IOS.Enabled && want(sim.IOS), cfg.Android.Enabled && want(sim.Android), cfg.LogDir()
 		steps = 4
 		if !cmd.Bool("offline") {
 			steps += btoi(ios) + btoi(android)
 		}
 	}
 	d := &doctor{run: newRun(cmd, cfg, out.New(logs, "doctor", steps, logOptions(cmd)))}
+	d.ios, d.android = ios, android
 	defer func() { err = d.l.Done(err) }()
 	if cfg != nil {
 		d.l.Title("relix doctor: %s (%s)", cfg.App.Name, cfg.Rel(cfg.Path))
@@ -283,11 +292,11 @@ func (d *doctor) settingsStep() (ios, android bool) {
 	d.l.Step("Settings")
 	c := d.cfg
 	d.settings(c.AppSettings())
-	if c.IOS.Enabled {
+	if d.ios {
 		d.l.Info("iOS")
 		ios = d.settings(c.IOSSettings())
 	}
-	if c.Android.Enabled {
+	if d.android {
 		d.l.Info("Android")
 		android = d.settings(c.AndroidSettings(true))
 	}

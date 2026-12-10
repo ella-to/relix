@@ -16,52 +16,6 @@ import (
 	"ella.to/relix/internal/play"
 )
 
-func androidCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "android",
-		Usage: "build, upload, list and inspect the Android app (Google Play)",
-		Commands: []*cli.Command{
-			{
-				Name:  "release",
-				Usage: "build, sign, upload, put on the track and send for review; optionally the store listing",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "track", Usage: "internal, alpha, beta or production (default: android.track)"},
-					&cli.StringFlag{Name: "status", Usage: "completed, draft or inProgress (default: android.release_status)"},
-					&cli.FloatFlag{Name: "rollout", Usage: "a staged rollout to this share of users, 0.1 for 10% (status inProgress)"},
-					&cli.StringFlag{Name: "notes", Usage: "what's new (default: android.release_notes)"},
-					&cli.BoolFlag{Name: "listing", Usage: "send the store listing (texts, images, screenshots) with the release"},
-				},
-				Action: androidRelease,
-			},
-			{
-				Name:   "build",
-				Usage:  "build and sign the release bundle only (the very first upload of a new app is by hand)",
-				Action: androidBuild,
-			},
-			{
-				Name:   "keystore",
-				Usage:  "make the upload key, and save its password in the config",
-				Action: androidKeystore,
-			},
-			{
-				Name:   "listing",
-				Usage:  "send the store listing alone (texts, icon, feature graphic, screenshots) for review",
-				Flags:  []cli.Flag{&cli.BoolFlag{Name: "dry-run", Usage: "compare with Play, and change nothing"}},
-				Action: androidListing,
-			},
-			{
-				Name:  "report",
-				Usage: "releases, reviews, vitals, crashes and ANRs from the Play Console (read-only) on stdout",
-				Flags: []cli.Flag{
-					&cli.IntFlag{Name: "days", Value: 28, Usage: "how many days of vitals"},
-					&cli.StringFlag{Name: "format", Value: "md", Usage: "md or json"},
-				},
-				Action: androidReport,
-			},
-		},
-	}
-}
-
 // androidPreflight: the settings, the upload key and, to upload, Google
 // Play (the app, a versionCode above every upload so far).
 func (r *run) androidPreflight(ctx context.Context, upload bool) (gradle.Key, string, func(), *play.Client, error) {
@@ -190,7 +144,7 @@ func androidRelease(ctx context.Context, cmd *cli.Command) (err error) {
 		a.ReleaseStatus = "inProgress"
 	}
 	if a.ReleaseStatus == "inProgress" && (rollout <= 0 || rollout >= 1) {
-		return out.Fix(play.ErrNoFraction, config.URLReleaseStatus, "e.g. relix android release --track production --rollout 0.2; later releases raise it, 1 is everyone (status completed)")
+		return out.Fix(play.ErrNoFraction, config.URLReleaseStatus, "e.g. relix release android --track production --rollout 0.2; later releases raise it, 1 is everyone (status completed)")
 	}
 	r.l.Title("Releasing %s to Google Play (%s track)", r.cfg.App.Name, a.Track)
 	key, java, done, api, err := r.androidPreflight(ctx, true)

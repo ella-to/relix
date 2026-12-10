@@ -357,9 +357,9 @@ func (p *Client) OpenEdit(ctx context.Context) (string, error) {
 		case pe.Status == 404:
 			err = out.Fix(fmt.Errorf("Google Play has no app %s yet, or the service account can't see it: %w", p.pkg, err), URLConsole,
 				"1. Play Console > Create app, with package "+p.pkg,
-				"2. the very first bundle goes up by hand: `relix android build`, then",
+				"2. the very first bundle goes up by hand: `relix build android`, then",
 				"   Testing > Internal testing > Create new release > upload the .aab it prints",
-				"3. after that, `relix android release` does every release")
+				"3. after that, `relix release android` does every release")
 		case strings.Contains(strings.ToLower(pe.Msg), "suspended"):
 			err = out.Fix(fmt.Errorf("Google Play has suspended %s; nothing can change until an appeal reinstates it: %w", p.pkg, err), URLConsole,
 				"Play Console > Policy status > the suspension > Appeal (see docs/store-review.md)",

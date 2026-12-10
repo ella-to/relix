@@ -38,16 +38,20 @@ README.md explains every command; docs/guide.md sets up a new app in each store.
 			&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "show every line every tool prints"},
 			&cli.BoolFlag{Name: "ci", Usage: "log for CI: plain text, every action as it starts and ends, every tool's output, no questions (on by itself when CI is set)", Sources: cli.EnvVars("RELIX_CI")},
 		}, passphraseFlags()...),
-		Commands: []*cli.Command{
-			initCommand(),
-			doctorCommand(),
-			vaultCommand(),
-			devicesCommand(),
-			runCommand(),
-			versionCommand(),
-			iosCommand(),
-			androidCommand(),
-		},
+		Commands: append([]*cli.Command{
+			categorized(catStart, initCommand()),
+			categorized(catStart, doctorCommand()),
+			categorized(catDevelop, runCommand()),
+			categorized(catDevelop, devicesCommand()),
+			buildCommand(),
+			releaseCommand(),
+			submitCommand(),
+			listingCommand(),
+			keystoreCommand(),
+			statusCommand(),
+			categorized(catInspect, versionCommand()),
+			categorized(catSecrets, vaultCommand()),
+		}, legacy()...),
 	}
 }
 

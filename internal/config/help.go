@@ -43,7 +43,7 @@ var helps = map[string]Help{
 
 	"android.package":              {"applicationId in app/build.gradle", URLApplicationID},
 	"android.project":              {"the Gradle project: the folder with gradlew", ""},
-	"android.signing.keystore":     {"`relix android keystore` makes one", URLUploadKey},
+	"android.signing.keystore":     {"`relix keystore android` makes one", URLUploadKey},
 	"android.signing.alias":        {"the key's alias in the keystore (keytool -list)", URLUploadKey},
 	"android.signing.password":     {"the keystore's password: `relix vault set android.signing.password`", URLUploadKey},
 	"android.play.service_account": {"Google Cloud > Service accounts > Keys > Add key > JSON; then invite its email in Play Console > Users and permissions", URLServiceAccts},

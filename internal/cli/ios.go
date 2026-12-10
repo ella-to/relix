@@ -15,54 +15,6 @@ import (
 	"ella.to/relix/internal/xcode"
 )
 
-func iosCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "ios",
-		Usage: "build, upload, submit and inspect the iOS app (App Store Connect)",
-		Commands: []*cli.Command{
-			{
-				Name:  "release",
-				Usage: "build, sign, upload, wait for processing and hand to TestFlight; optionally screenshots and App Review",
-				Flags: []cli.Flag{
-					&cli.BoolFlag{Name: "no-wait", Usage: "don't wait for Apple to process the build (then no TestFlight or submit)"},
-					&cli.BoolFlag{Name: "screenshots", Usage: "upload the screenshots to the version being prepared"},
-					&cli.BoolFlag{Name: "submit", Usage: "attach the build to the version being prepared and send it to App Review"},
-					&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "don't ask before submitting"},
-				},
-				Action: iosRelease,
-			},
-			{
-				Name:   "build",
-				Usage:  "archive and sign only, to check the build and signing (no upload)",
-				Action: iosBuild,
-			},
-			{
-				Name:   "status",
-				Usage:  "where the app stands with App Review: versions, submissions, subscriptions, builds (read-only)",
-				Action: iosStatus,
-			},
-			{
-				Name:  "screenshots",
-				Usage: "upload ios.screenshots to the version being prepared",
-				Flags: []cli.Flag{&cli.BoolFlag{Name: "dry-run", Usage: "say what would change, and change nothing"}},
-				Action: func(ctx context.Context, cmd *cli.Command) error {
-					return iosScreenshots(ctx, cmd)
-				},
-			},
-			{
-				Name:  "submit",
-				Usage: "attach a processed build to the version being prepared and send it to App Review",
-				Flags: []cli.Flag{
-					&cli.IntFlag{Name: "build", Usage: "the build number (default: the newest processed build)"},
-					&cli.BoolFlag{Name: "dry-run", Usage: "say what would be submitted, and change nothing"},
-					&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "don't ask first"},
-				},
-				Action: iosSubmit,
-			},
-		},
-	}
-}
-
 // iosPreflight: the settings, Xcode, and App Store Connect (bundle ID
 // registered, the app, a build number above the last upload).
 func (r *run) iosPreflight(ctx context.Context) (*appstore.Client, appstore.Resource, error) {
@@ -197,9 +149,9 @@ func iosRelease(ctx context.Context, cmd *cli.Command) (err error) {
 	r.l.Step("Waiting for Apple to process the build")
 	wait := time.Duration(r.cfg.IOS.WaitMinutes) * time.Minute
 	if cmd.Bool("no-wait") || wait == 0 {
-		r.l.Skip("not waiting: the build shows in TestFlight once Apple is done (`relix ios status`)")
+		r.l.Skip("not waiting: the build shows in TestFlight once Apple is done (`relix status ios`)")
 		if cmd.Bool("submit") {
-			r.l.Warn("--submit needs the processed build: run `relix ios submit` once it is")
+			r.l.Warn("--submit needs the processed build: run `relix submit ios` once it is")
 		}
 		return nil
 	}
@@ -217,15 +169,15 @@ func iosRelease(ctx context.Context, cmd *cli.Command) (err error) {
 	}
 
 	r.l.Step("Screenshots")
-	if !cmd.Bool("screenshots") {
-		r.l.Skip("left as they are (--screenshots uploads %s)", r.cfg.IOS.Screenshots)
+	if !cmd.Bool("listing") {
+		r.l.Skip("left as they are (--listing uploads %s)", r.cfg.IOS.Screenshots)
 	} else if err := r.uploadShots(ctx, api, app, false); err != nil {
 		return err
 	}
 
 	r.l.Step("App Review")
 	if !cmd.Bool("submit") {
-		r.l.Skip("not submitted (--submit, or later `relix ios submit`)")
+		r.l.Skip("not submitted (--submit, or later `relix submit ios`)")
 		return nil
 	}
 	return r.submit(ctx, api, app, r.v.Build, false, cmd.Bool("yes"))

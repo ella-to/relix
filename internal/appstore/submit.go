@@ -29,7 +29,7 @@ func (a *Client) FindBuild(ctx context.Context, appID string, build int) (Resour
 		if build > 0 {
 			return Resource{}, "", fmt.Errorf("no processed build %d: is it uploaded, and has Apple finished processing it?", build)
 		}
-		return Resource{}, "", errors.New("no processed build: upload one with `relix ios release`")
+		return Resource{}, "", errors.New("no processed build: upload one with `relix release ios`")
 	}
 	version := ""
 	for _, inc := range got.Included {

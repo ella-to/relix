@@ -140,7 +140,7 @@ func runInit(ctx context.Context, cmd *cli.Command) error {
 		c.Android.Project = p.ask("Gradle project (the folder with gradlew)", or(found.gradle, c.Android.Project))
 		c.Android.Module = p.ask("App module", or(found.module, c.Android.Module))
 		c.Android.Package = p.ask("Package name (applicationId)", or(found.pkg, c.IOS.BundleID))
-		c.Android.Signing.Keystore = p.ask("Upload key (keystore; `relix android keystore` makes one)", or(found.keystore, c.Android.Signing.Keystore))
+		c.Android.Signing.Keystore = p.ask("Upload key (keystore; `relix keystore android` makes one)", or(found.keystore, c.Android.Signing.Keystore))
 		c.Android.Signing.Alias = p.ask("Its alias", or(found.alias, c.Android.Signing.Alias))
 		if fileExists(c.Abs(c.Android.Signing.Keystore)) {
 			c.Android.Signing.Password = p.secret("Its password", found.ksPass)
@@ -178,9 +178,10 @@ func runInit(ctx context.Context, cmd *cli.Command) error {
 Next:
   relix vault init         encrypts every secret above into .relix/vault (ML-KEM-1024, ML-DSA-87)
   relix doctor             checks every setting and signs in to both stores
-  relix android keystore   makes the upload key, if there is none yet
-  relix ios release        build → upload → TestFlight (--screenshots --submit for review)
-  relix android release    build → upload → track → review (--listing for the store listing)
+  relix keystore android   makes the upload key, if there is none yet
+  relix run ios            builds it and runs it on a simulator (or: android, an emulator)
+  relix release ios        build → upload → TestFlight (--listing --submit for review)
+  relix release android    build → upload → track → review (--listing for the store listing)
 
 Back up the keys and the vault's passphrase in your password manager: nothing
 in .relix/ can be got again from git.`)

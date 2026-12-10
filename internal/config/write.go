@@ -134,7 +134,7 @@ contact_email = {{q .Android.ContactEmail}}
 contact_website = {{q .Android.ContactWebsite}}
 
 [android.signing]
-# The upload key (` + "`relix android keystore`" + ` makes one). Play re-signs the
+# The upload key (` + "`relix keystore android`" + ` makes one). Play re-signs the
 # app with its own key; this one can be reset through Play support if
 # lost, which takes days.
 #   ` + URLUploadKey + `

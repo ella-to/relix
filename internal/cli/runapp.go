@@ -19,7 +19,8 @@ func runCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "run",
 		Usage:     "build the app and run it on an iOS simulator or Android emulator (made and booted when needed)",
-		ArgsUsage: "[ios|android|ios,android]",
+		Category:  catDevelop,
+		ArgsUsage: "[ios|android]",
 		Description: `Builds a debug build, picks a device (a running one first), makes one for
 the OS version when there is none, boots it, installs the app and starts it.
 
@@ -28,19 +29,30 @@ the OS version when there is none, boots it, installs the app and starts it.
   relix run ios --model "iPad Air"    an iPad
   relix run --device Pixel_9_API_35 --logs
 
-Without a platform, every platform the config enables. Hooks run first,
+Without a platform, every platform the config enables (or the one
+--device is). Hooks run first,
 with RELIX_RUN=1 set (hooks.before_ios, hooks.before_android).`,
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "device", Aliases: []string{"d"}, Usage: "the device, by name or ID (relix devices lists them)"},
 			&cli.StringFlag{Name: "os", Usage: "the OS version: iOS 18.2 (or 18), Android 15 (or API 35); made when missing"},
 			&cli.StringFlag{Name: "model", Usage: "the kind of device: \"iPhone 17 Pro\", pixel_9"},
-			&cli.StringFlag{Name: "configuration", Value: "Debug", Usage: "iOS: the Xcode build configuration"},
-			&cli.StringFlag{Name: "variant", Value: "debug", Usage: "Android: the Gradle build variant (debug, freeDebug, ...)"},
 			&cli.BoolFlag{Name: "logs", Usage: "follow the app's output until Ctrl-C"},
 			&cli.BoolFlag{Name: "headless", Usage: "no simulator window (on by itself with --ci)"},
 			&cli.BoolFlag{Name: "no-hooks", Usage: "don't run hooks.before_ios / before_android"},
 		},
 		Action: runApp,
+		Commands: []*cli.Command{
+			{
+				Name: sim.IOS, Usage: "build with Xcode and run on an iOS simulator",
+				Flags:  []cli.Flag{&cli.StringFlag{Name: "configuration", Value: "Debug", Usage: "the Xcode build configuration"}},
+				Action: runApp,
+			},
+			{
+				Name: sim.Android, Usage: "build with Gradle and run on an Android emulator",
+				Flags:  []cli.Flag{&cli.StringFlag{Name: "variant", Value: "debug", Usage: "the Gradle build variant (debug, freeDebug, ...)"}},
+				Action: runApp,
+			},
+		},
 	}
 }
 
@@ -48,6 +60,9 @@ func runApp(ctx context.Context, cmd *cli.Command) (err error) {
 	ps, err := platformsOf(cmd.Args().Slice())
 	if err != nil {
 		return err
+	}
+	if p := platformOf(cmd); p != "" {
+		ps = []string{p}
 	}
 	if cmd.String("device") != "" && len(ps) > 1 && cmd.Args().Len() == 0 {
 		d, _, err := findDevice(cmd.String("device"))
@@ -61,7 +76,7 @@ func runApp(ctx context.Context, cmd *cli.Command) (err error) {
 		return err
 	}
 	defer func() { err = r.l.Done(err) }()
-	if cmd.Args().Len() == 0 && cmd.String("device") == "" {
+	if cmd.Args().Len() == 0 && cmd.String("device") == "" && platformOf(cmd) == "" {
 		ps = slicesFilter(ps, func(p string) bool {
 			return p == sim.IOS && r.cfg.IOS.Enabled || p == sim.Android && r.cfg.Android.Enabled
 		})
@@ -72,9 +87,6 @@ func runApp(ctx context.Context, cmd *cli.Command) (err error) {
 	}
 	if cmd.Bool("logs") && len(ps) > 1 {
 		return errors.New("--logs follows one app: say which platform, relix run ios --logs")
-	}
-	if cmd.String("variant") == "" {
-		return errors.New("--variant can't be empty: debug, or a flavor's, like freeDebug")
 	}
 	var names []string
 	for _, p := range ps {
@@ -175,12 +187,12 @@ func (r *run) runIOS(cmd *cli.Command) error {
 		return err
 	}
 
-	r.l.Step("iOS: building (%s)", cmd.String("configuration"))
+	r.l.Step("iOS: building (%s)", or(cmd.String("configuration"), "Debug"))
 	if err := r.runHook(cmd, sim.IOS, r.cfg.Hooks.BeforeIOS); err != nil {
 		return err
 	}
 	opts := xcode.SimOptions{
-		Root: r.cfg.Root, Scheme: i.Scheme, Configuration: cmd.String("configuration"),
+		Root: r.cfg.Root, Scheme: i.Scheme, Configuration: or(cmd.String("configuration"), "Debug"),
 		BundleID: i.BundleID, Device: d.ID,
 		DerivedData: filepath.Join(r.cfg.BuildDir(), "run", "ios"),
 	}
@@ -225,14 +237,14 @@ func (r *run) runAndroid(cmd *cli.Command) error {
 		return err
 	}
 
-	r.l.Step("Android: building (%s)", cmd.String("variant"))
+	r.l.Step("Android: building (%s)", or(cmd.String("variant"), "debug"))
 	if err := r.runHook(cmd, sim.Android, r.cfg.Hooks.BeforeAndroid); err != nil {
 		return err
 	}
 	apk, err := gradle.Assemble(r.l, gradle.Options{
 		Project: r.cfg.Abs(a.Project), Module: a.Module, Java: inv.tools.Java, SDK: inv.tools.SDK,
 		VersionName: r.v.Full, VersionCode: r.v.Build,
-	}, cmd.String("variant"))
+	}, or(cmd.String("variant"), "debug"))
 	if err != nil {
 		return err
 	}
