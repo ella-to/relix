@@ -34,6 +34,16 @@ func spaceCommands() []*cli.Command {
 			},
 			Action: devicesPrune,
 		},
+		{
+			Name: "gc", ArgsUsage: "[ios|android]",
+			Usage: "remove every device never used or unused for a day (never running ones), then list them and the space freed; no questions",
+			Flags: []cli.Flag{
+				&cli.StringFlag{Name: "older", Value: "1d", Usage: "remove devices unused for this long: 1d, 12h, 1w"},
+				&cli.BoolFlag{Name: "images", Usage: "also uninstall the OS versions no remaining device uses"},
+				&cli.BoolFlag{Name: "dry-run", Usage: "show what would go, and change nothing"},
+			},
+			Action: devicesGC,
+		},
 	}
 }
 
@@ -121,12 +131,30 @@ func devicesSpace(ctx context.Context, cmd *cli.Command) error {
 	return nil
 }
 
-func devicesPrune(ctx context.Context, cmd *cli.Command) (err error) {
+func devicesPrune(ctx context.Context, cmd *cli.Command) error {
+	return prune(cmd, cmd.String("unused"), "devices-prune", true)
+}
+
+func devicesGC(ctx context.Context, cmd *cli.Command) error {
+	return prune(cmd, cmd.String("older"), "devices-gc", false)
+}
+
+// removal is one device or OS version a prune deleted, or failed to.
+type removal struct {
+	platform, name, os, why string
+	size                    int64
+	err                     error
+}
+
+// prune deletes the devices not used for unused (and with --images, the
+// OS versions no device left uses), asking first when ask, then lists
+// what went and the space freed. A failure doesn't stop the rest.
+func prune(cmd *cli.Command, unused, logName string, ask bool) (err error) {
 	ps, err := platformsOf(cmd.Args().Slice())
 	if err != nil {
 		return err
 	}
-	age, err := parseAge(cmd.String("unused"))
+	age, err := parseAge(unused)
 	if err != nil {
 		return err
 	}
@@ -152,6 +180,9 @@ func devicesPrune(ctx context.Context, cmd *cli.Command) (err error) {
 		}
 		plans = append(plans, platformPlan{p, plan, t})
 		frees += plan.Frees()
+		if !ask && !cmd.Bool("dry-run") {
+			continue // gc lists what it removed at the end
+		}
 		fmt.Fprintln(w, out.Paint(os.Stdout, out.StyleBold, platformTitle[p]))
 		for _, d := range plan.Devices {
 			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", d.Name, osLabel(d), size(d.Size), used(d))
@@ -165,64 +196,94 @@ func devicesPrune(ctx context.Context, cmd *cli.Command) (err error) {
 	}
 	w.Flush()
 	if len(plans) == 0 {
-		what := "devices unused for " + cmd.String("unused")
+		what := "devices never used or unused for " + unused
 		if cmd.Bool("images") {
 			what += ", or OS versions no device uses"
 		}
-		fmt.Printf("Nothing to prune: no %s.\n", what)
+		fmt.Printf("Nothing to remove: no %s (running devices are never removed).\n", what)
 		return nil
 	}
-	fmt.Printf("\nThis frees %s.", size(frees))
-	if !cmd.Bool("images") {
-		fmt.Print(" --images also uninstalls the OS versions no device uses.")
+	if ask || cmd.Bool("dry-run") {
+		fmt.Printf("\nThis frees %s.", size(frees))
+		if !cmd.Bool("images") {
+			fmt.Print(" --images also uninstalls the OS versions no device uses.")
+		}
+		fmt.Println()
 	}
-	fmt.Println()
 	if cmd.Bool("dry-run") {
 		fmt.Println("Dry run: nothing deleted.")
 		return nil
 	}
-	if !confirm(cmd.Bool("yes"), "Delete these, with their apps and data?") {
+	if ask && !confirm(cmd.Bool("yes"), "Delete these, with their apps and data?") {
 		return errors.New("nothing deleted")
 	}
 
-	r := devicesRun(cmd, "devices-prune", len(plans))
+	r := devicesRun(cmd, logName, len(plans))
 	defer func() { err = r.l.Done(err) }()
-	var freed int64
+	var done []removal
+	try := func(rm removal, what string, del func() error) {
+		r.l.Begin("%s %s", what, rm.name)
+		if rm.err = del(); rm.err != nil {
+			r.l.Fail("%s: %v", rm.name, rm.err)
+			r.l.Explain(rm.err)
+		} else {
+			r.l.OK("%s (%s)", rm.name, size(rm.size))
+		}
+		done = append(done, rm)
+	}
 	for _, pp := range plans {
 		r.l.Step("%s", platformTitle[pp.p])
 		for _, d := range pp.plan.Devices {
-			r.l.Begin("deleting %s", d.Name)
-			if d.Platform == sim.IOS {
-				err = sim.DeleteIOS(r.l, d)
-			} else {
-				err = sim.DeleteAndroid(r.l, pp.tools, d)
-			}
-			if err != nil {
-				return err
-			}
-			freed += d.Size
-			r.l.OK("deleted %s (%s)", d.Name, size(d.Size))
+			try(removal{platformName[pp.p], d.Name, osLabel(d), ago(d.LastUsed), d.Size, nil}, "deleting", func() error {
+				if d.Platform == sim.IOS {
+					return sim.DeleteIOS(r.l, d)
+				}
+				return sim.DeleteAndroid(r.l, pp.tools, d)
+			})
 		}
 		if len(pp.plan.Broken) > 0 {
-			r.l.Begin("deleting the %d simulators whose iOS is gone", len(pp.plan.Broken))
-			if err := sim.DeleteBrokenIOS(r.l); err != nil {
-				return err
-			}
 			n := sim.Plan{Broken: pp.plan.Broken}.Frees()
-			freed += n
-			r.l.OK("deleted %d simulators (%s)", len(pp.plan.Broken), size(n))
+			name := fmt.Sprintf("%d simulators whose iOS is gone", len(pp.plan.Broken))
+			try(removal{platformName[pp.p], name, "", "iOS gone", n, nil}, "deleting", func() error { return sim.DeleteBrokenIOS(r.l) })
 		}
 		for _, img := range pp.plan.Images {
-			r.l.Begin("uninstalling %s", img.Name)
-			if err := sim.DeleteImage(r.l, pp.tools, img); err != nil {
-				return err
-			}
-			freed += img.Size
-			r.l.OK("uninstalled %s (%s)", img.Name, size(img.Size))
+			try(removal{platformName[pp.p], img.Name, "", "unused OS", img.Size, nil}, "uninstalling", func() error {
+				return sim.DeleteImage(r.l, pp.tools, img)
+			})
 		}
 	}
-	r.l.Info("freed %s", size(freed))
-	return nil
+	return r.summary(done)
+}
+
+// summary lists what a prune removed and the space it freed, then what
+// it couldn't.
+func (r *run) summary(done []removal) error {
+	var freed int64
+	var ok, failed []removal
+	for _, d := range done {
+		if d.err != nil {
+			failed = append(failed, d)
+			continue
+		}
+		ok = append(ok, d)
+		freed += d.size
+	}
+	r.l.Title("Freed %s: %d removed", size(freed), len(ok))
+	wName, wOS := 0, 0
+	for _, d := range ok {
+		wName, wOS = max(wName, len([]rune(d.name))), max(wOS, len(d.os))
+	}
+	for _, d := range ok {
+		r.l.Line("  %-8s %-*s  %-*s  %8s  %s", d.platform, wName, d.name, wOS, d.os, size(d.size), d.why)
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	var names []string
+	for _, d := range failed {
+		names = append(names, d.name)
+	}
+	return fmt.Errorf("%d not removed (see above): %s", len(failed), strings.Join(names, ", "))
 }
 
 // parseAge reads 30d, 2w, 12h, 90m, or 0.
