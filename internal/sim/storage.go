@@ -126,9 +126,15 @@ func AndroidStorage(t AndroidTools) Storage {
 	_, devs := AndroidList(t)
 	for i, d := range devs {
 		devs[i].Size = diskUsage(d.dir)
-		devs[i].LastUsed = lastModified(d.dir)
-		if d.Running {
+		switch {
+		case d.Running:
 			devs[i].LastUsed = time.Now()
+		case !fileExists(filepath.Join(d.dir, "hardware-qemu.ini")):
+			// never booted: avdmanager writes only config.ini, the
+			// emulator the rest on its first boot
+			devs[i].LastUsed = time.Time{}
+		default:
+			devs[i].LastUsed = lastModified(d.dir)
 		}
 	}
 	s := Storage{Platform: Android, Devices: devs}

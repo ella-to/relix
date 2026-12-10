@@ -107,3 +107,24 @@ func TestThisComputerStorage(t *testing.T) {
 		t.Logf("Android: %d devices, %d images, %.1f GB", len(s.Devices), len(s.Images), float64(s.Total())/1e9)
 	}
 }
+
+// An AVD never booted holds only config.ini: it counts as never used.
+func TestAndroidNeverBooted(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ANDROID_AVD_HOME", home)
+	for _, name := range []string{"fresh", "used"} {
+		dir := filepath.Join(home, name+".avd")
+		os.MkdirAll(dir, 0o755)
+		os.WriteFile(filepath.Join(home, name+".ini"), []byte("path="+dir+"\n"), 0o644)
+		os.WriteFile(filepath.Join(dir, "config.ini"), []byte("hw.device.name=pixel_7\n"), 0o644)
+	}
+	os.WriteFile(filepath.Join(home, "used.avd", "hardware-qemu.ini"), nil, 0o644)
+	s := AndroidStorage(AndroidTools{SDK: t.TempDir()})
+	used := map[string]bool{}
+	for _, d := range s.Devices {
+		used[d.Name] = !d.LastUsed.IsZero()
+	}
+	if used["fresh"] || !used["used"] {
+		t.Fatalf("last used: %v", used)
+	}
+}
