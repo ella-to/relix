@@ -54,6 +54,8 @@ what that taught about getting through review.
 | `relix devices boot\|shutdown NAME` | start (and wait until ready), stop |
 | `relix devices delete NAME... [-y]` | delete, with apps and data |
 | `relix devices os`, `models`, `download` | OS versions installed, device kinds, get another OS |
+| `relix devices space` | what each device and OS version takes on disk, and when it was last used |
+| `relix devices prune [--unused 30d] [--images] [--dry-run]` | free disk space: delete unused devices (and OS versions) |
 | **iOS** | |
 | `relix ios release` | build → sign → upload → wait for processing → TestFlight groups |
 | `  --screenshots` | ...and upload the screenshots |
@@ -153,6 +155,26 @@ API level `35`. `relix devices models ios` lists the kinds of device.
 
 `relix doctor` says which of these is missing. In CI, devices run without
 a window (`--headless`).
+
+**Disk space.** Simulators and emulators grow with every app and OS
+version. `relix devices space` lists what each takes, which are running,
+and when each was last used:
+
+```
+Android emulators                         17.2 GB
+  ● hokm_pixel      Android 15 (API 35)   8.9 GB    running
+    hokm_tablet     Android 15 (API 35)   1.7 GB    5 days ago
+  system images
+    Android 15 (API 35), google_apis_playstore      2.3 GB   3 devices
+```
+
+`relix devices prune` deletes the devices not used for 30 days (`--unused
+2w` for another time, `0` for all), and iOS devices whose iOS is gone;
+`--images` also uninstalls the OS versions no remaining device uses, the
+biggest win. It shows what goes and the space it frees, and asks first
+(`--dry-run` only shows). Running devices, and OS versions a kept device
+uses, are never touched. `relix devices shutdown NAME` stops one that's
+running; `relix devices delete NAME` removes one by hand.
 
 ## Settings
 
