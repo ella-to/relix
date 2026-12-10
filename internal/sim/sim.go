@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Platforms, as the command line names them.
@@ -34,6 +35,13 @@ type Device struct {
 	Running  bool
 	Serial   string // Android, running: emulator-5554
 	Image    string // Android: system-images;android-35;google_apis;arm64-v8a
+	Runtime  string // iOS: the runtime it runs, com.apple.CoreSimulator.SimRuntime.iOS-26-5
+
+	// Size is its apps and data on disk, LastUsed when it last ran (zero
+	// when never), as Storage measures them.
+	Size     int64
+	LastUsed time.Time
+	dir      string // Android: the AVD's folder
 }
 
 func (d Device) String() string {

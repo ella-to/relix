@@ -237,7 +237,7 @@ func readAVDs(home string) []Device {
 			dir = filepath.Join(home, name+".avd")
 		}
 		cfg := readINI(filepath.Join(dir, "config.ini"))
-		d := Device{Platform: Android, Name: name, ID: name, Model: cfg["hw.device.name"]}
+		d := Device{Platform: Android, Name: name, ID: name, Model: cfg["hw.device.name"], dir: dir}
 		parts := strings.Split(strings.Trim(cfg["image.sysdir.1"], "/"), "/")
 		if len(parts) == 4 {
 			d.Image = strings.Join(parts, ";")

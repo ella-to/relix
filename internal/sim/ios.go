@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"ella.to/relix/internal/out"
 )
@@ -50,6 +51,8 @@ type simctlList struct {
 	Devices map[string][]struct {
 		Name, UDID, State, DeviceTypeIdentifier string
 		IsAvailable                             bool
+		DataPathSize, LogPathSize               int64
+		LastUsedAt                              time.Time
 	} `json:"devices"`
 }
 
@@ -99,7 +102,8 @@ func parseSimctl(raw []byte) ([]Runtime, []Device, error) {
 			if model == "" {
 				model = strings.ReplaceAll(d.DeviceTypeIdentifier[strings.LastIndex(d.DeviceTypeIdentifier, ".")+1:], "-", " ")
 			}
-			devs = append(devs, Device{Platform: IOS, Name: d.Name, ID: d.UDID, OS: v, Model: model, Running: d.State == "Booted"})
+			devs = append(devs, Device{Platform: IOS, Name: d.Name, ID: d.UDID, OS: v, Model: model, Running: d.State == "Booted",
+				Runtime: rid, Size: d.DataPathSize + d.LogPathSize, LastUsed: d.LastUsedAt})
 		}
 	}
 	slices.SortStableFunc(devs, func(a, b Device) int {
