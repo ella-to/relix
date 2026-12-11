@@ -133,6 +133,15 @@ func (p *Client) UpdateListing(ctx context.Context, edit, dir, lang string, cont
 	if err != nil {
 		return err
 	}
+	var details struct {
+		DefaultLanguage string `json:"defaultLanguage"`
+	}
+	if err := p.Do(ctx, "GET", p.App()+"/edits/"+edit+"/details", nil, nil, 0, &details); err != nil {
+		return err
+	}
+	if d := details.DefaultLanguage; d != "" && d != lang {
+		p.l.Hint("Play's default language is %s, and this listing is %s: the %s listing stays as it is", d, lang, d)
+	}
 	if dry {
 		p.l.Info("listing %s: %q, %d-character description (not sent: dry run)", lang, t.Title, utf8.RuneCountInString(t.FullDescription))
 	} else {
@@ -164,7 +173,10 @@ func (p *Client) UpdateListing(ctx context.Context, edit, dir, lang string, cont
 				Sha256 string `json:"sha256"`
 			} `json:"images"`
 		}
-		if err := p.Do(ctx, "GET", u, nil, nil, 0, &have); err != nil {
+		var pe *Error
+		if err := p.Do(ctx, "GET", u, nil, nil, 0, &have); errors.As(err, &pe) && pe.Status == 404 {
+			have.Images = nil // a language with no listing yet: no images either
+		} else if err != nil {
 			return err
 		}
 		same := len(have.Images) == len(set.Files)
