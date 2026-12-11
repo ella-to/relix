@@ -168,10 +168,10 @@ func iosRelease(ctx context.Context, cmd *cli.Command) (err error) {
 		return err
 	}
 
-	r.l.Step("Screenshots")
+	r.l.Step("Store listing")
 	if !cmd.Bool("listing") {
-		r.l.Skip("left as they are (--listing uploads %s)", r.cfg.IOS.Screenshots)
-	} else if err := r.uploadShots(ctx, api, app, false); err != nil {
+		r.l.Skip("left as it is (--listing sends %s)", r.cfg.IOS.Screenshots)
+	} else if err := r.sendListing(ctx, api, app, false); err != nil {
 		return err
 	}
 
@@ -204,25 +204,26 @@ func iosStatus(ctx context.Context, cmd *cli.Command) (err error) {
 	return nil
 }
 
-func iosScreenshots(ctx context.Context, cmd *cli.Command) (err error) {
-	r, err := start(cmd, "ios-screenshots", 2)
+func iosListing(ctx context.Context, cmd *cli.Command) (err error) {
+	r, err := start(cmd, "ios-listing", 2)
 	if err != nil {
 		return err
 	}
 	defer func() { err = r.l.Done(err) }()
 	dry := cmd.Bool("dry-run")
-	r.l.Title("App Store screenshots%s", map[bool]string{true: " (dry run: nothing changes)"}[dry])
+	r.l.Title("App Store listing%s", map[bool]string{true: " (dry run: nothing changes)"}[dry])
 	r.l.Step("App Store Connect")
 	api, app, err := r.asc(ctx)
 	if err != nil {
 		return err
 	}
-	r.l.Step("Screenshots")
-	return r.uploadShots(ctx, api, app, dry)
+	r.l.Step("Texts, pictures and screenshots")
+	return r.sendListing(ctx, api, app, dry)
 }
 
-// uploadShots sends ios.screenshots to the version being prepared.
-func (r *run) uploadShots(ctx context.Context, api *appstore.Client, app appstore.Resource, dry bool) error {
+// sendListing sends what is in ios.screenshots to the version being
+// prepared: texts, the header and search results pictures, screenshots.
+func (r *run) sendListing(ctx context.Context, api *appstore.Client, app appstore.Resource, dry bool) error {
 	v, err := api.EditableVersion(ctx, app.ID)
 	if err != nil {
 		return err
@@ -232,7 +233,14 @@ func (r *run) uploadShots(ctx context.Context, api *appstore.Client, app appstor
 		return err
 	}
 	r.l.OK("version %s (%s), localization %s", v.Str("versionString"), appstore.State(v), loc.Str("locale"))
-	plans, err := api.PlanShots(ctx, loc, r.cfg.Abs(r.cfg.IOS.Screenshots))
+	root := r.cfg.Abs(r.cfg.IOS.Screenshots)
+	if err := api.UpdateTexts(ctx, app, v, loc, root, dry); err != nil {
+		return err
+	}
+	if err := api.UpdateCreatives(ctx, app, loc, root, dry); err != nil {
+		return err
+	}
+	plans, err := api.PlanShots(ctx, loc, root)
 	if err != nil {
 		return err
 	}
@@ -241,7 +249,7 @@ func (r *run) uploadShots(ctx context.Context, api *appstore.Client, app appstor
 		r.l.OK("App Store Connect has every screenshot already")
 		return nil
 	case dry:
-		r.l.OK("dry run: %d set(s) would change; nothing was sent", len(plans))
+		r.l.OK("dry run: %d set(s) of screenshots would change; nothing was sent", len(plans))
 		return nil
 	}
 	for _, p := range plans {

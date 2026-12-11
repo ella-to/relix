@@ -64,10 +64,10 @@ Every command is a verb, then the platform it acts on: `relix release ios`,
 | --- | --- | --- |
 | `relix build <platform>` | archive and sign | build and sign the App Bundle |
 | `relix release <platform>` | build → upload → processing → TestFlight | build → upload → track → review |
-| `  --listing` | ...and the screenshots | ...and the store listing, in the same edit |
+| `  --listing` | ...and the store listing | ...and the store listing, in the same edit |
 | | `--submit [-y]`: ...and App Review; `--no-wait`: stop after the upload | `--track`, `--status`, `--notes`: override the config; `--rollout 0.2`: a staged rollout to 20% |
 | `relix submit <platform>` | a processed build to App Review (`--build N`, `--dry-run`, `-y`) | (Play reviews what `release` sends) |
-| `relix listing <platform> [--dry-run]` | the screenshots alone | the store listing alone |
+| `relix listing <platform> [--dry-run]` | the store listing alone: texts, header, search results picture, screenshots | the store listing alone |
 | `relix keystore <platform>` | (signing goes through the API key) | make the upload key |
 
 | Inspect | |
@@ -362,7 +362,9 @@ my-app/
     │   ├── iphone-6.9/*.png  1320×2868, required
     │   ├── iphone-6.5/*.png  1284×2778
     │   ├── iphone-6.3/*.png  1206×2622
-    │   └── ipad-13/*.png     2064×2752, for iPad apps
+    │   ├── ipad-13/*.png     2064×2752, for iPad apps
+    │   ├── header.png        3840×1646, search-results.png (3:2): for iOS 27
+    │   └── listing/en-US/    description.txt, keywords.txt, support-url.txt, ...
     └── android/
         ├── listing/en-US/title.txt, short-description.txt, full-description.txt
         ├── icon-512.png, feature-graphic.png (1024×500)

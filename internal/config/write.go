@@ -92,9 +92,12 @@ wait_minutes = {{.IOS.WaitMinutes}}
 # $(MARKETING_VERSION) and $(CURRENT_PROJECT_VERSION), as Xcode's do.
 version_file = {{q .IOS.VersionFile}}
 # A folder per display type: iphone-6.9/ (required), iphone-6.5/,
-# iphone-6.3/, ipad-13/; PNGs, uploaded in name order.
+# iphone-6.3/, ipad-13/; PNGs, uploaded in name order. Beside them, the rest
+# of the listing, all optional: listing/<locale>/{subtitle,promotional-text,
+# description,keywords,support-url,marketing-url,privacy-url,name}.txt,
+# header.png (3840x1646) and search-results.png (3:2, to 3840x2560).
 screenshots = {{q .IOS.Screenshots}}
-# The App Store localization they go to; empty: the app's primary language.
+# The App Store localization it all goes to; empty: the app's primary language.
 locale = {{q .IOS.Locale}}
 
 [ios.api]

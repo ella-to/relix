@@ -74,9 +74,9 @@ func releaseCommand() *cli.Command {
 	}
 	return verb("release", catShip, "build, sign and upload a release, and hand it on (TestFlight; a Play track and review)",
 		&cli.Command{
-			Usage: "build, sign, upload, wait for processing and hand to TestFlight; optionally screenshots and App Review",
+			Usage: "build, sign, upload, wait for processing and hand to TestFlight; optionally the store listing and App Review",
 			Flags: []cli.Flag{
-				listing("the screenshots, to the version being prepared"),
+				listing("the store listing (texts, header, screenshots), to the version being prepared"),
 				&cli.BoolFlag{Name: "submit", Usage: "attach the build to the version being prepared and send it to App Review"},
 				&cli.BoolFlag{Name: "no-wait", Usage: "don't wait for Apple to process the build (then no TestFlight or submit)"},
 				&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "don't ask before submitting"},
@@ -116,8 +116,8 @@ func listingCommand() *cli.Command {
 	dry := func(what string) []cli.Flag {
 		return []cli.Flag{&cli.BoolFlag{Name: "dry-run", Usage: what + ", and change nothing"}}
 	}
-	return verb("listing", catShip, "send the store listing alone (iOS: screenshots; Android: texts, icon, graphics, screenshots)",
-		&cli.Command{Usage: "upload ios.screenshots to the version being prepared", Flags: dry("say what would change"), Action: iosScreenshots},
+	return verb("listing", catShip, "send the store listing alone: texts, pictures, screenshots",
+		&cli.Command{Usage: "send what is in ios.screenshots to the version being prepared: texts, header, search results picture, screenshots", Flags: dry("say what would change"), Action: iosListing},
 		&cli.Command{Usage: "send the store listing for review: texts, icon, feature graphic, screenshots", Flags: dry("compare with Play"), Action: androidListing},
 	)
 }

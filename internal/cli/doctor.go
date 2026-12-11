@@ -26,7 +26,7 @@ func doctorCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "doctor",
 		ArgsUsage: "[ios|android]",
-		Usage: "check the tools, the config, the secrets and both stores; changes nothing",
+		Usage:     "check the tools, the config, the secrets and both stores; changes nothing",
 		Description: `Every check is shown as it runs, and every problem with what to do and
 the page to do it on. Works before ` + "`relix init`" + ` too: it then checks the tools.`,
 		Flags: []cli.Flag{
@@ -353,6 +353,22 @@ func (d *doctor) appStore(ctx context.Context, ready bool) {
 		if len(s) > 0 {
 			found = true
 			d.l.OK("screenshots %s: %d, sizes right", disp.Dir, len(s))
+		}
+	}
+	locale := d.cfg.IOS.Locale
+	if locale == "" {
+		locale = app.Str("primaryLocale")
+	}
+	if n, err := appstore.CheckTexts(shots, locale); err != nil {
+		d.fail("store listing", err)
+	} else if n > 0 {
+		d.l.OK("store listing %s: %d texts, within Apple's limits", locale, n)
+	}
+	for _, c := range appstore.Creatives {
+		if _, ok, err := appstore.ReadCreative(shots, c); err != nil {
+			d.fail(c.What, err)
+		} else if ok {
+			d.l.OK("%s: size right", c.What)
 		}
 	}
 	if !found {

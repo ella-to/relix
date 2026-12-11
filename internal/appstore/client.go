@@ -32,6 +32,7 @@ type Client struct {
 	key           *ecdsa.PrivateKey
 	l             *out.Logger
 	http          *http.Client
+	poll          time.Duration // between looks at a file Apple is processing
 
 	tok string
 	exp time.Time
@@ -59,7 +60,7 @@ func New(l *out.Logger, keyID, issuer string, pemKey []byte) (*Client, error) {
 	if !ok {
 		return nil, errors.New("the .p8 key is not an App Store Connect (EC) key")
 	}
-	return &Client{base: ascBase, keyID: keyID, issuer: issuer, key: ec, l: l, http: &http.Client{Timeout: 60 * time.Second}}, nil
+	return &Client{base: ascBase, keyID: keyID, issuer: issuer, key: ec, l: l, http: &http.Client{Timeout: 60 * time.Second}, poll: 2 * time.Second}, nil
 }
 
 // token is a JWT good for 15 minutes (Apple allows 20), made afresh when

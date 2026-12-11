@@ -214,6 +214,40 @@ func (a *Client) UploadShots(ctx context.Context, loc Resource, p ShotPlan) erro
 	return a.Do(ctx, "PATCH", "/v1/appScreenshotSets/"+p.Set+"/relationships/appScreenshots", nil, map[string]any{"data": ids}, nil)
 }
 
+// uploadOperation is one part of a file, and where Apple wants it.
+type uploadOperation struct {
+	Method         string `json:"method"`
+	URL            string `json:"url"`
+	Offset, Length int
+	RequestHeaders []struct{ Name, Value string } `json:"requestHeaders"`
+}
+
+// putParts sends a reserved file's parts where Apple says.
+func (a *Client) putParts(ctx context.Context, ops []uploadOperation, data []byte) error {
+	for _, op := range ops {
+		if op.Offset < 0 || op.Length < 0 || op.Offset > len(data) {
+			return fmt.Errorf("Apple asked for a part at %d of a %d-byte file", op.Offset, len(data))
+		}
+		req, err := http.NewRequestWithContext(ctx, op.Method, op.URL, bytes.NewReader(data[op.Offset:min(op.Offset+op.Length, len(data))]))
+		if err != nil {
+			return err
+		}
+		for _, h := range op.RequestHeaders {
+			req.Header.Set(h.Name, h.Value)
+		}
+		resp, err := a.http.Do(req)
+		if err != nil {
+			return err
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			return fmt.Errorf("uploading a part: %s", resp.Status)
+		}
+	}
+	return nil
+}
+
 // uploadShot is Apple's three steps for one file: reserve it, send its
 // parts where Apple says, and commit it with its MD5; then wait until
 // Apple has accepted it.
@@ -229,12 +263,7 @@ func (a *Client) uploadShot(ctx context.Context, set string, s Shot) (string, er
 		Data struct {
 			ID         string `json:"id"`
 			Attributes struct {
-				UploadOperations []struct {
-					Method         string `json:"method"`
-					URL            string `json:"url"`
-					Offset, Length int
-					RequestHeaders []struct{ Name, Value string } `json:"requestHeaders"`
-				} `json:"uploadOperations"`
+				UploadOperations []uploadOperation `json:"uploadOperations"`
 			} `json:"attributes"`
 		} `json:"data"`
 	}
@@ -242,24 +271,8 @@ func (a *Client) uploadShot(ctx context.Context, set string, s Shot) (string, er
 		return "", err
 	}
 	id := made.Data.ID
-	for _, op := range made.Data.Attributes.UploadOperations {
-		end := min(op.Offset+op.Length, len(s.Data))
-		req, err := http.NewRequestWithContext(ctx, op.Method, op.URL, bytes.NewReader(s.Data[op.Offset:end]))
-		if err != nil {
-			return id, err
-		}
-		for _, h := range op.RequestHeaders {
-			req.Header.Set(h.Name, h.Value)
-		}
-		resp, err := a.http.Do(req)
-		if err != nil {
-			return id, err
-		}
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			return id, fmt.Errorf("uploading a part: %s", resp.Status)
-		}
+	if err := a.putParts(ctx, made.Data.Attributes.UploadOperations, s.Data); err != nil {
+		return id, err
 	}
 	commit := map[string]any{"data": map[string]any{
 		"type": "appScreenshots", "id": id,
@@ -303,7 +316,7 @@ func (a *Client) uploadShot(ctx context.Context, set string, s Shot) (string, er
 		select {
 		case <-ctx.Done():
 			return id, ctx.Err()
-		case <-time.After(2 * time.Second):
+		case <-time.After(a.poll):
 		}
 	}
 }
