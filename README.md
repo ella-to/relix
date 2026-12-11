@@ -278,8 +278,8 @@ With `--key`, stdin is spent: answer questions with flags (`-y`).
 
 | | Example | Used as |
 | --- | --- | --- |
-| version | `2026-12-04-1a2b3` | the date and commit: Android's versionName |
-| store version | `2026.12.4` | the App Store's version |
+| version | `2026.12.4-1a2b3` | the commit's day and hash: Android's versionName |
+| store version | `2026.12.4` | the same without the hash: the App Store's version |
 | build | `412` | the commit count + `version.build_offset`: both stores' build number |
 
 Commit before each release: both stores refuse a build number they've

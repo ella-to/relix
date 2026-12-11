@@ -15,8 +15,8 @@ name = "My App"
 
 [version]
 # Every release is versioned from git, the same in both stores:
-#   version        2026-12-04-1a2b3  the date and commit (Android's versionName)
-#   store version  2026.12.4         the date as the App Store's numbers
+#   version        2026.12.4-1a2b3  the commit's day and hash (Android's versionName)
+#   store version  2026.12.4        the same without the hash, for the App Store
 #   build          the commit count  (+ build_offset): both stores' build number
 # Commit before each release, so the build number goes up.
 build_offset = 0
