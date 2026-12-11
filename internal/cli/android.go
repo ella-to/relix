@@ -195,6 +195,9 @@ func androidRelease(ctx context.Context, cmd *cli.Command) (err error) {
 		if err := api.UpdateListing(ctx, edit, r.cfg.Abs(a.Listing), a.Language, play.Contact{Email: a.ContactEmail, Website: a.ContactWebsite}, false); err != nil {
 			return err
 		}
+		if err := api.UpdateDataSafety(ctx, r.cfg.Abs(a.Listing), false); err != nil {
+			return err
+		}
 	} else {
 		r.l.Skip("store listing left as it is (--listing sends %s with the release)", a.Listing)
 	}
@@ -235,6 +238,9 @@ func androidListing(ctx context.Context, cmd *cli.Command) (err error) {
 	}()
 	r.l.Step("Listing, contact details and images")
 	if err := api.UpdateListing(ctx, edit, r.cfg.Abs(a.Listing), a.Language, play.Contact{Email: a.ContactEmail, Website: a.ContactWebsite}, dry); err != nil {
+		return err
+	}
+	if err := api.UpdateDataSafety(ctx, r.cfg.Abs(a.Listing), dry); err != nil {
 		return err
 	}
 	if dry {

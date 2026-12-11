@@ -369,7 +369,8 @@ my-app/
         ├── listing/en-US/title.txt, short-description.txt, full-description.txt
         ├── icon-512.png, feature-graphic.png (1024×500)
         ├── phone/*.png       2 to 8
-        └── tablet-7/, tablet-10/
+        ├── tablet-7/, tablet-10/
+        └── data-safety.csv   the Data safety form: the Play Console's CSV, answered
 ```
 
 Any PNG will do: Relix sends 8-bit RGB without alpha, as Play requires,

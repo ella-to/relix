@@ -67,3 +67,28 @@ func TestStagedRolloutNeedsFraction(t *testing.T) {
 		}
 	}
 }
+
+// The Data safety answers are the Play Console's CSV, its required
+// questions answered; none at all is no form to send.
+func TestDataSafety(t *testing.T) {
+	dir := t.TempDir()
+	if _, ok, err := ReadDataSafety(dir); ok || err != nil {
+		t.Fatalf("no file: %v %v", ok, err)
+	}
+	write := func(s string) {
+		os.WriteFile(filepath.Join(dir, "data-safety.csv"), []byte(s), 0o644)
+	}
+	head := dataSafetyHeader + ",Human-friendly question label\n"
+	write("question,answer\nPSL_X,,TRUE,REQUIRED,x\n")
+	if _, _, err := ReadDataSafety(dir); err == nil {
+		t.Error("another CSV passed")
+	}
+	write(head + "PSL_DATA_COLLECTION_COLLECTS_PERSONAL_DATA,,,REQUIRED,\"Does it, \"\"really\"\"?\"\n")
+	if _, _, err := ReadDataSafety(dir); err == nil {
+		t.Error("an unanswered required question passed")
+	}
+	write(head + "PSL_DATA_COLLECTION_COLLECTS_PERSONAL_DATA,,TRUE,REQUIRED,\"Does it, \"\"really\"\"?\"\nPSL_DATA_TYPES_PERSONAL,PSL_EMAIL,TRUE,MULTIPLE_CHOICE,x\n")
+	if s, ok, err := ReadDataSafety(dir); !ok || err != nil || !strings.HasPrefix(s, dataSafetyHeader) {
+		t.Errorf("%v %v", ok, err)
+	}
+}

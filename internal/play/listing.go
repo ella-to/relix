@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -27,14 +28,17 @@ import (
 //	├── feature-graphic.png                       1024×500
 //	├── phone/*.png                               2 to 8, in name order
 //	├── tablet-7/*.png                            optional
-//	└── tablet-10/*.png                           optional
+//	├── tablet-10/*.png                           optional
+//	└── data-safety.csv                           optional: the Data safety form
 //
 // Every image goes as an 8-bit RGB PNG, which Play requires. An image set
 // Play already has (the same pictures in the same order) is left alone,
 // so an unchanged listing doesn't go back to review for nothing.
 //
-// The API can't fill in Data safety, the content rating, App access,
-// target audience or ads: those stay in the Play Console.
+// The Data safety form goes as the CSV the Play Console exports (App
+// content > Data safety > Export to CSV), with the answers filled in. The
+// API can't fill in the content rating, App access, target audience, ads
+// or the privacy policy's address: those stay in the Play Console.
 
 // Text is one language's listing.
 type Text struct {
@@ -204,5 +208,68 @@ func (p *Client) UpdateListing(ctx context.Context, edit, dir, lang string, cont
 		}
 		p.l.OK("%s: %d image(s) uploaded", set.Kind, len(set.Files))
 	}
+	return nil
+}
+
+// dataSafetyHeader is how the Play Console's Data safety CSV starts.
+const dataSafetyHeader = "Question ID (machine readable),Response ID (machine readable),Response value,Answer requirement"
+
+// ReadDataSafety reads the Data safety answers in dir, if there are any,
+// and checks they are the Play Console's CSV with every required question
+// answered.
+func ReadDataSafety(dir string) (string, bool, error) {
+	name := filepath.Join(dir, "data-safety.csv")
+	b, err := os.ReadFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	s := strings.TrimPrefix(strings.ReplaceAll(string(b), "\r\n", "\n"), "\ufeff")
+	if !strings.HasPrefix(s, dataSafetyHeader) {
+		return "", false, fmt.Errorf("%s is not the Play Console's Data safety CSV (App content > Data safety > Export to CSV)", name)
+	}
+	rows, err := csv.NewReader(strings.NewReader(s)).ReadAll()
+	if err != nil {
+		return "", false, fmt.Errorf("%s: %w", name, err)
+	}
+	answered := 0
+	for _, r := range rows[1:] {
+		if len(r) < 4 {
+			return "", false, fmt.Errorf("%s: a row with %d columns", name, len(r))
+		}
+		if r[2] != "" {
+			answered++
+		}
+		if r[3] == "REQUIRED" && r[2] == "" {
+			return "", false, fmt.Errorf("%s: %s is required, and not answered", name, r[0])
+		}
+	}
+	if answered == 0 {
+		return "", false, fmt.Errorf("%s answers nothing", name)
+	}
+	return s, true, nil
+}
+
+// UpdateDataSafety sends the Data safety form in dir, if there is one. It
+// goes straight to the app, not through an edit. With dry, it only checks
+// it.
+func (p *Client) UpdateDataSafety(ctx context.Context, dir string, dry bool) error {
+	labels, ok, err := ReadDataSafety(dir)
+	switch {
+	case err != nil:
+		return err
+	case !ok:
+		p.l.Skip("Data safety: no data-safety.csv in %s; fill it in in the Play Console", dir)
+		return nil
+	case dry:
+		p.l.Info("Data safety: data-safety.csv checked (not sent: dry run)")
+		return nil
+	}
+	if err := p.Do(ctx, "POST", p.App()+"/dataSafety", map[string]string{"safetyLabels": labels}, nil, 0, nil); err != nil {
+		return fmt.Errorf("Data safety: %w", err)
+	}
+	p.l.OK("Data safety form sent")
 	return nil
 }
